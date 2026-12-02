@@ -13,11 +13,12 @@ import (
 )
 
 type capturedOllamaRequest struct {
-	Model    string                   `json:"model"`
-	Format   interface{}              `json:"format"`
-	Think    bool                     `json:"think"`
-	Options  map[string]interface{}   `json:"options"`
-	Messages []map[string]interface{} `json:"messages"`
+	Model     string                   `json:"model"`
+	Format    interface{}              `json:"format"`
+	Think     bool                     `json:"think"`
+	KeepAlive interface{}              `json:"keep_alive"`
+	Options   map[string]interface{}   `json:"options"`
+	Messages  []map[string]interface{} `json:"messages"`
 }
 
 func fakeOllama(t *testing.T, responses ...string) (*httptest.Server, *[]capturedOllamaRequest) {
@@ -75,6 +76,18 @@ func TestOllamaJSONSendsSchemaAndDeterministicOptions(t *testing.T) {
 	}
 	if (*requests)[0].Think {
 		t.Fatal("thinking must default off for bounded interactive latency")
+	}
+	if (*requests)[0].KeepAlive != "30m" {
+		t.Fatalf("keep_alive = %#v, want 30m so idle gaps do not reload the model", (*requests)[0].KeepAlive)
+	}
+}
+
+func TestAIKeepAliveAcceptsDurationsAndSeconds(t *testing.T) {
+	for value, want := range map[string]interface{}{"": "30m", "2h": "2h", "-1": -1, "600": 600, "0s": "30m", "soon": "30m"} {
+		t.Setenv("OLLAMA_KEEP_ALIVE", value)
+		if got := aiKeepAlive(); got != want {
+			t.Errorf("OLLAMA_KEEP_ALIVE=%q: got %#v, want %#v", value, got, want)
+		}
 	}
 }
 
