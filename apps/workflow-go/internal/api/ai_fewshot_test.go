@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataflow-poc/workflow-go/internal/enterprise"
 	"github.com/dataflow-poc/workflow-go/internal/model"
 )
 
@@ -35,6 +36,17 @@ func TestFewShotExamplesPassPlannerValidation(t *testing.T) {
 			continue
 		}
 		def := model.PipelineDefinition{Name: output.SuggestedName, Trigger: output.Trigger}
+		if output.Execution != nil {
+			// Spark/Flink SQL needs the enterprise build; there the example must
+			// satisfy the engine's own rules too.
+			if !enterprise.Build {
+				continue
+			}
+			def.Execution = output.Execution
+		}
+		if err := validateAITrigger(def.Trigger); err != nil {
+			t.Fatalf("%s: %v", example.Category, err)
+		}
 		for _, node := range output.Nodes {
 			var id string
 			_ = json.Unmarshal(node.ID, &id)
@@ -86,6 +98,7 @@ func TestFewShotSectionMatchesRequestShape(t *testing.T) {
 		"Current pipeline JSON:\n{}\n\nApply this change: add a filter": `"id":"orders_src"`,
 		"Join orders with refunds on order_id and load them":            `"mergeStrategy":"innerJoin"`,
 		"Fork the stream into an archive and an alert":                  `"activityType":"flow.fork"`,
+		"Use the Spark SQL engine to aggregate events per day":          `"engine":"spark-sql"`,
 		"Copy invoices into the lake":                                   `"status":"needs_input"`,
 	}
 	for prompt, want := range cases {
@@ -138,5 +151,41 @@ func TestAICallTimeoutConfigurable(t *testing.T) {
 	t.Setenv("OLLAMA_TIMEOUT_SECONDS", "5")
 	if aiCallTimeout() != 240*time.Second {
 		t.Fatal("values under 30s fall back to the default")
+	}
+}
+
+func TestValidateAITriggerRejectsTypesTheRuntimeIgnores(t *testing.T) {
+	for _, ok := range []model.Trigger{{Type: "manual"}, {Type: "cron", Schedule: "15 1 * * *"}, {Type: "cron", Schedule: "@daily"}, {Type: "cron", Schedule: "@every 2h"}, {Type: "event", Topic: "orders"}} {
+		if err := validateAITrigger(ok); err != nil {
+			t.Errorf("%+v: %v", ok, err)
+		}
+	}
+	// "schedule" saved fine before but never fired; a 6-field or empty
+	// schedule fails only when Temporal creates the schedule.
+	for _, bad := range []model.Trigger{{Type: "schedule", Schedule: "15 1 * * *"}, {Type: "cron"}, {Type: "cron", Schedule: "0 15 1 * * *"}, {Type: ""}} {
+		if err := validateAITrigger(bad); err == nil {
+			t.Errorf("%+v: accepted", bad)
+		}
+	}
+}
+
+func TestValidateAIRequestedEngineAsksForTheNamedEngine(t *testing.T) {
+	spark := &model.ExecutionConfig{Engine: "spark-sql", TransformSQL: "SELECT * FROM source"}
+	for name, test := range map[string]struct {
+		prompt    string
+		status    aiPipelineStatus
+		execution *model.ExecutionConfig
+		ok        bool
+	}{
+		"engine missing":       {"Using the Spark SQL engine, aggregate events per day", aiPipelineReady, nil, false},
+		"wrong engine":         {"run it with flink-sql", aiPipelineReady, spark, false},
+		"engine set":           {"Using the Spark SQL engine, aggregate events per day", aiPipelineReady, spark, true},
+		"no engine requested":  {"Copy orders into the lake", aiPipelineReady, nil, true},
+		"needs input":          {"Use Spark SQL on my table", aiPipelineNeedsInput, nil, true},
+		"refine mentions only": {"Current pipeline JSON:\n{\"execution\":{\"engine\":\"spark-sql\"}}\n\nApply this change: rename the sink", aiPipelineReady, nil, true},
+	} {
+		if err := validateAIRequestedEngine(test.prompt, test.status, test.execution); (err == nil) != test.ok {
+			t.Errorf("%s: err=%v", name, err)
+		}
 	}
 }
