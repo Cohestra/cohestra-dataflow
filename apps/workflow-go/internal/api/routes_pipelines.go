@@ -172,6 +172,9 @@ func (s *Server) pipelineActivate(w http.ResponseWriter, r *http.Request) error 
 	if err := model.ValidateAgentAdmission(def); err != nil {
 		return badRequest(ErrInvalidRequest, err.Error())
 	}
+	if err := validatePipelineLimits(def, s.Config); err != nil {
+		return badRequest(ErrInvalidRequest, err.Error())
+	}
 	if err := s.enforcePipelineFeatures(r, def); err != nil {
 		return err
 	}
@@ -213,6 +216,9 @@ func (s *Server) pipelineRun(w http.ResponseWriter, r *http.Request) error {
 		return notFound(ErrNotFound, "not found")
 	}
 	if err := model.ValidateAgentAdmission(def); err != nil {
+		return badRequest(ErrInvalidRequest, err.Error())
+	}
+	if err := validatePipelineLimits(def, s.Config); err != nil {
 		return badRequest(ErrInvalidRequest, err.Error())
 	}
 	if err := s.enforcePipelineFeatures(r, def); err != nil {
@@ -356,31 +362,35 @@ func (s *Server) pipelineGet(w http.ResponseWriter, r *http.Request) error {
 
 // validatePipelineLimits enforces config-driven size/shape ceilings on a
 // pipeline definition so an oversized or pathological graph is rejected
-// before it ever reaches the database.
+// before it ever reaches the database. Activate, run and promote check the
+// stored version again: it may predate the limits or a lowered setting.
 func validatePipelineLimits(def model.PipelineDefinition, cfg config.Config) error {
-	if len(def.Nodes) > cfg.MaxPipelineNodes {
+	// A limit of 0 or less is unlimited, so an unset limit (a zero Config, or
+	// MAX_PIPELINE_NODES=0) never rejects every pipeline.
+	over := func(value, limit int) bool { return limit > 0 && value > limit }
+	if over(len(def.Nodes), cfg.MaxPipelineNodes) {
 		return fmt.Errorf("pipeline has %d nodes, exceeding the limit of %d", len(def.Nodes), cfg.MaxPipelineNodes)
 	}
-	if len(def.Edges) > cfg.MaxPipelineEdges {
+	if over(len(def.Edges), cfg.MaxPipelineEdges) {
 		return fmt.Errorf("pipeline has %d edges, exceeding the limit of %d", len(def.Edges), cfg.MaxPipelineEdges)
 	}
 	fanout := map[string]int{}
 	for _, edge := range def.Edges {
 		fanout[edge.Source]++
-		if fanout[edge.Source] > cfg.MaxPipelineFanout {
+		if over(fanout[edge.Source], cfg.MaxPipelineFanout) {
 			return fmt.Errorf("node %s fans out to more than %d edges", edge.Source, cfg.MaxPipelineFanout)
 		}
 	}
 	for _, node := range def.Nodes {
 		body, _ := json.Marshal(node.Config)
-		if len(body) > cfg.MaxPipelineConfigBytes {
+		if over(len(body), cfg.MaxPipelineConfigBytes) {
 			return fmt.Errorf("node %s config is %d bytes, exceeding the limit of %d", node.ID, len(body), cfg.MaxPipelineConfigBytes)
 		}
-		if node.Ingestion != nil && node.Ingestion.PageSize > cfg.MaxPipelineNodePageSize {
+		if node.Ingestion != nil && over(node.Ingestion.PageSize, cfg.MaxPipelineNodePageSize) {
 			return fmt.Errorf("node %s ingestion pageSize %d exceeds the limit of %d", node.ID, node.Ingestion.PageSize, cfg.MaxPipelineNodePageSize)
 		}
 	}
-	if def.Concurrency != nil && def.Concurrency.MaxParallelNodes > cfg.MaxPipelineMaxParallel {
+	if def.Concurrency != nil && over(def.Concurrency.MaxParallelNodes, cfg.MaxPipelineMaxParallel) {
 		return fmt.Errorf("concurrency.maxParallelNodes %d exceeds the limit of %d", def.Concurrency.MaxParallelNodes, cfg.MaxPipelineMaxParallel)
 	}
 	return nil
@@ -563,6 +573,9 @@ func (s *Server) pipelinePromote(w http.ResponseWriter, r *http.Request, allowBr
 	}
 	if row == nil {
 		return notFound(ErrNotFound, "not found")
+	}
+	if err := validatePipelineLimits(def, s.Config); err != nil {
+		return badRequest(ErrInvalidRequest, err.Error())
 	}
 	if err = s.enforcePipelineFeatures(r, def); err != nil {
 		return err
