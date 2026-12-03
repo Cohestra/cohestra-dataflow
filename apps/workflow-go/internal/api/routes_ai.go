@@ -504,7 +504,7 @@ func (s *Server) buildNamedPipeline(r *http.Request, prompt, currentName string)
 
 func (s *Server) ollamaJSON(r *http.Request, system, user string, schema map[string]interface{}, target interface{}) error {
 	payload, err := json.Marshal(map[string]interface{}{
-		"model": aiModelFrom(r), "stream": false, "format": schema,
+		"model": aiModelFrom(r), "stream": false, "format": schema, "keep_alive": aiKeepAlive(),
 		"think":    strings.EqualFold(env("OLLAMA_THINK", "false"), "true"),
 		"options":  map[string]interface{}{"temperature": 0, "seed": 42, "num_ctx": aiNumCtx()},
 		"messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": user}},

@@ -66,6 +66,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.ollama.numCtx | quote }}
 - name: OLLAMA_TIMEOUT_SECONDS
   value: {{ .Values.ollama.timeoutSeconds | quote }}
+- name: OLLAMA_KEEP_ALIVE
+  value: {{ .Values.ollama.keepAlive | quote }}
 - name: AI_FEW_SHOT
   value: {{ .Values.ollama.fewShot | quote }}
 - name: COHESTRA_URL

@@ -29,6 +29,9 @@ ollama:
   fewShot: true
   # Per model call. qwen3:8b on a 4-vCPU node can exceed 240s; use ~120 on a GPU.
   timeoutSeconds: 480
+  # How long the planner model stays loaded after a request (Ollama's own
+  # default is 5m, after which the next request reloads ~5 GB first).
+  keepAlive: 30m
 cohestraURL: http://cohestra-control-api.cohestra-system:8080
 # Enables internal demo-only features in the API. Keep false in production.
 internalDemoFeatures: false
