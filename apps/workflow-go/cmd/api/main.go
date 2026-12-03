@@ -34,7 +34,7 @@ func main() {
 	}
 	defer server.Close()
 	server.StartBackground(ctx)
-	httpServer := &http.Server{Addr: net.JoinHostPort(os.Getenv("API_HOST"), server.Config.APIPort), Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	httpServer := server.HTTPServer(net.JoinHostPort(os.Getenv("API_HOST"), server.Config.APIPort))
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
