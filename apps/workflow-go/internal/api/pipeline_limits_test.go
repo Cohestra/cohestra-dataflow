@@ -85,6 +85,15 @@ func TestPipelineLimitsAcceptTheLimitAndRejectOneOver(t *testing.T) {
 	}
 }
 
+func TestZeroPipelineLimitMeansUnlimited(t *testing.T) {
+	big := chainPipeline(50)
+	big.Nodes[0].Config = map[string]interface{}{"v": strings.Repeat("x", 1000)}
+	big.Concurrency = &model.Concurrency{MaxParallelNodes: 1000}
+	if err := validatePipelineLimits(big, config.Config{}); err != nil {
+		t.Fatalf("an unset (zero) limit rejected a pipeline: %v", err)
+	}
+}
+
 func TestPipelineLimitDefaultsAreSet(t *testing.T) {
 	cfg := config.Load()
 	for name, value := range map[string]int{
@@ -92,7 +101,7 @@ func TestPipelineLimitDefaultsAreSet(t *testing.T) {
 		"MAX_PIPELINE_CONFIG_BYTES": cfg.MaxPipelineConfigBytes, "MAX_PIPELINE_MAX_PARALLEL": cfg.MaxPipelineMaxParallel, "MAX_PIPELINE_NODE_PAGE_SIZE": cfg.MaxPipelineNodePageSize,
 	} {
 		if value <= 0 {
-			t.Errorf("%s defaults to %d; a zero limit rejects every pipeline", name, value)
+			t.Errorf("%s defaults to %d, which leaves it unlimited", name, value)
 		}
 	}
 }

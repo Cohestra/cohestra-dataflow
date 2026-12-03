@@ -126,7 +126,7 @@ a stored one reject a definition over any of these limits with `400` and an
 `error` naming the limit, so a graph too large for one Temporal history never
 starts. The re-check covers versions saved before the limits existed or under
 a higher setting. Each limit is a per-deployment environment variable on the
-API:
+API; `0` leaves that limit unenforced:
 
 | Limit | Variable | Default |
 |---|---|---|
