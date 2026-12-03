@@ -78,6 +78,8 @@ x-app-env: &app-env
   OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
   # Per model call; qwen3:8b on CPU can exceed the 240s code default.
   OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-480}
+  # Keep the planner model loaded between requests (Ollama unloads after 5m).
+  OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
   AI_FEW_SHOT: ${AI_FEW_SHOT:-true}
   # Connector SDK: drop *.manifest.json files in ./connectors/manifests and
   # they load on restart — no rebuild. The bundled examples ship in the image.
