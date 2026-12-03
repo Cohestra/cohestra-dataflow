@@ -85,6 +85,12 @@ func rateLimitedStatus(server *Server, scope, ip string) int {
 
 func assertLimitsAfterThree(t *testing.T, server *Server, scope string) {
 	t.Helper()
+	// rateLimit counts per fixed one-minute bucket. Each request here can take
+	// ~0.4s when Redis is unreachable, so start well clear of a minute boundary;
+	// otherwise the fourth request lands in a fresh bucket and is allowed.
+	if untilNext := time.Minute - time.Duration(time.Now().UnixNano())%time.Minute; untilNext < 10*time.Second {
+		time.Sleep(untilNext + 100*time.Millisecond)
+	}
 	for i := 1; i <= 4; i++ {
 		want := http.StatusNoContent
 		if i == 4 {

@@ -199,6 +199,22 @@ func validateAIRequestedEngine(prompt string, status aiPipelineStatus, execution
 	return fmt.Errorf("the user asked for the %s engine: set execution.engine to %q and put the transformation as one SELECT ... FROM source in execution.transformSql", engine, engine)
 }
 
+// aiKeepAlive is how long Ollama keeps the planner model loaded after a call
+// (OLLAMA_KEEP_ALIVE, default 30m). Ollama's own default is 5m, after which the
+// next request reloads ~5 GB of weights before it can start. Accepts a Go
+// duration ("30m", "2h") or a whole number of seconds; a negative number keeps
+// the model loaded until Ollama restarts.
+func aiKeepAlive() interface{} {
+	value := strings.TrimSpace(env("OLLAMA_KEEP_ALIVE", "30m"))
+	if seconds, err := strconv.Atoi(value); err == nil {
+		return seconds
+	}
+	if duration, err := time.ParseDuration(value); err == nil && duration > 0 {
+		return value
+	}
+	return "30m"
+}
+
 func aiFewShotEnabled() bool {
 	return strings.EqualFold(strings.TrimSpace(env("AI_FEW_SHOT", "false")), "true")
 }

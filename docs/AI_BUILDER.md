@@ -26,6 +26,12 @@ pulled at startup. The API rejects any model not on the list, and Ollama keeps
 one model resident at a time, so switching models costs a reload of a few
 seconds. The choice is remembered per browser.
 
+The API asks Ollama to keep the planner model loaded for 30 minutes after each
+request (`OLLAMA_KEEP_ALIVE` in compose, `ollama.keepAlive` in Helm). Ollama's
+own default is 5 minutes, after which the next request first reloads the
+weights. Accepts a duration (`2h`) or seconds; `-1` keeps the model loaded
+until Ollama restarts, at the cost of holding its memory while idle.
+
 ## How it works
 
 ```
