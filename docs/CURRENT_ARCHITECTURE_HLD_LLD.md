@@ -237,7 +237,7 @@ Incremental source state is kept in `connector_state`. A source returns a candid
 | PostgreSQL | tenants, users, pipeline versions, executions, connector instances, credentials, checkpoints, entitlements, RBAC, audit | node runs, quality results, alerts, outboxes, materializations, dashboards | Application system of record; API uses RLS-scoped role |
 | Temporal + Cassandra | workflow event history, timers, retries, signals | current orchestration state reconstructed from history | Cassandra is Temporal persistence, not an application query store |
 | Elasticsearch | none | Temporal advanced visibility and Temporal UI search | Loss affects visibility, not authoritative application metadata |
-| Redis | none | rate-limit buckets and `dataflow:pipeline-events` consumer stream | PostgreSQL outbox remains durable publication source |
+| Redis | none | rate-limit buckets, the `dataflow:pipeline-events` consumer stream and its `:dead` dead-letter stream | PostgreSQL outbox remains durable publication source; a failed event is retried with backoff (1s doubling to 5 min) for 20 deliveries, about an hour, then dead-lettered (`dataflow_pipeline_events_dead_lettered_total`) |
 | ClickHouse | none | sink records and execution/analytics metrics | Rebuildable derived analytics serving store |
 | S3-compatible object storage | encrypted large node payloads when configured | execution intermediates | `DataRef` points to ciphertext; retention is separate from workflow history |
 
