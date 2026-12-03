@@ -119,6 +119,27 @@ Rollout must retain this compatibility branch while old histories remain
 replayable. Pause/cancel behavior is unchanged by this policy increment.
 
 
+## Pipeline size limits
+
+Saving a version (`POST /api/pipelines`) and activating, running or promoting
+a stored one reject a definition over any of these limits with `400` and an
+`error` naming the limit, so a graph too large for one Temporal history never
+starts. The re-check covers versions saved before the limits existed or under
+a higher setting. Each limit is a per-deployment environment variable on the
+API:
+
+| Limit | Variable | Default |
+|---|---|---|
+| Nodes | `MAX_PIPELINE_NODES` | 500 |
+| Edges | `MAX_PIPELINE_EDGES` | 1000 |
+| Outgoing edges per node | `MAX_FANOUT` | 50 |
+| JSON size of one node's `config` | `MAX_PIPELINE_CONFIG_BYTES` | 65536 |
+| `concurrency.maxParallelNodes` | `MAX_PIPELINE_MAX_PARALLEL` | 100 |
+| Source `ingestion.pageSize` | `MAX_PIPELINE_NODE_PAGE_SIZE` | 100000 |
+
+Lowering a limit does not stop versions that are already active; their
+event, asset and cron runs continue until the next activation.
+
 ## Reserved agent node contract (B1)
 
 `tests/contracts/agent-pipeline.json` is the shared TypeScript/Go wire fixture.

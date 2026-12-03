@@ -172,6 +172,9 @@ func (s *Server) pipelineActivate(w http.ResponseWriter, r *http.Request) error 
 	if err := model.ValidateAgentAdmission(def); err != nil {
 		return badRequest(ErrInvalidRequest, err.Error())
 	}
+	if err := validatePipelineLimits(def, s.Config); err != nil {
+		return badRequest(ErrInvalidRequest, err.Error())
+	}
 	if err := s.enforcePipelineFeatures(r, def); err != nil {
 		return err
 	}
@@ -213,6 +216,9 @@ func (s *Server) pipelineRun(w http.ResponseWriter, r *http.Request) error {
 		return notFound(ErrNotFound, "not found")
 	}
 	if err := model.ValidateAgentAdmission(def); err != nil {
+		return badRequest(ErrInvalidRequest, err.Error())
+	}
+	if err := validatePipelineLimits(def, s.Config); err != nil {
 		return badRequest(ErrInvalidRequest, err.Error())
 	}
 	if err := s.enforcePipelineFeatures(r, def); err != nil {
@@ -356,7 +362,8 @@ func (s *Server) pipelineGet(w http.ResponseWriter, r *http.Request) error {
 
 // validatePipelineLimits enforces config-driven size/shape ceilings on a
 // pipeline definition so an oversized or pathological graph is rejected
-// before it ever reaches the database.
+// before it ever reaches the database. Activate, run and promote check the
+// stored version again: it may predate the limits or a lowered setting.
 func validatePipelineLimits(def model.PipelineDefinition, cfg config.Config) error {
 	if len(def.Nodes) > cfg.MaxPipelineNodes {
 		return fmt.Errorf("pipeline has %d nodes, exceeding the limit of %d", len(def.Nodes), cfg.MaxPipelineNodes)
@@ -563,6 +570,9 @@ func (s *Server) pipelinePromote(w http.ResponseWriter, r *http.Request, allowBr
 	}
 	if row == nil {
 		return notFound(ErrNotFound, "not found")
+	}
+	if err := validatePipelineLimits(def, s.Config); err != nil {
+		return badRequest(ErrInvalidRequest, err.Error())
 	}
 	if err = s.enforcePipelineFeatures(r, def); err != nil {
 		return err
