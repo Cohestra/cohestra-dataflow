@@ -79,7 +79,7 @@ func aiPipelineJSONSchema(activityTypes []string) map[string]interface{} {
 				"additionalProperties": false,
 				"required":             []string{"type"},
 				"properties": map[string]interface{}{
-					"type":     map[string]interface{}{"type": "string"},
+					"type":     map[string]interface{}{"type": "string", "enum": aiTriggerTypes},
 					"schedule": map[string]interface{}{"type": "string"},
 					"path":     map[string]interface{}{"type": "string"},
 					"topic":    map[string]interface{}{"type": "string"},
@@ -330,8 +330,11 @@ func (s *Server) buildNamedPipeline(r *http.Request, prompt, currentName string)
 		`- Known config keys: http.fetch uses url and recordsPath; transform.filter uses predicate; transform.dedupe uses key and keep; sink.s3 uses bucket, key, and format.`,
 		`- For other connectors/sinks, preserve named fields such as table, database, collection, topic, path, file, sheetId, spreadsheetId, worksheet, schema, warehouse, endpoint, method, headers, format, and mode.`,
 		`- When refining, preserve existing nodes, IDs, edges, and config unless the requested change requires modifying them.`,
-		`- Always include a "trigger" with at least {"type":"manual"}.`,
-		`- When the user explicitly requests an execution engine, set execution.engine to workflow, stream-direct, spark-sql, or flink-sql. Put Spark/Flink SELECT SQL in execution.transformSql instead of a transform node.`,
+		`- Always include a "trigger" with at least {"type":"manual"}. trigger.type is one of manual, cron, webhook, event, asset.`,
+		`- For a recurring schedule use {"type":"cron","schedule":"<minute> <hour> <day-of-month> <month> <day-of-week>"} in UTC, e.g. "every day at 06:45 UTC" is "45 6 * * *" and "hourly" is "0 * * * *".`,
+		`- An incremental or cursor load is source config (cursorColumn, cursorType, syncMode); do not add a filter node for it.`,
+		`- transform.dedupe: set scope "pipeline" when the user says across the whole pipeline, across runs, or ever seen; otherwise omit scope.`,
+		`- When the user explicitly requests an execution engine, set execution.engine to workflow, stream-direct, spark-sql, or flink-sql. For spark-sql and flink-sql put the whole transformation (aggregation, filter, projection) as one SELECT ... FROM source in execution.transformSql and use only a source node and a sink node: no transform or contract nodes.`,
 		`- Use ingestion.mode incremental, backfill, or realtime. CDC is connector config.syncMode=cdc, not an ingestion mode. Preserve existing ingestion modes, named state keys, and backfill boundaries exactly.`,
 		`RESPONSE RULES:`,
 		`- Return status "needs_input" with one or more targeted questions when an executable pipeline requires a saved connection, table, topic, bucket, path, URL, or other external resource the user did not provide. Do not guess it.`,
@@ -381,6 +384,12 @@ func (s *Server) buildNamedPipeline(r *http.Request, prompt, currentName string)
 			return strings.TrimSpace(string(raw))
 		}
 		def := model.PipelineDefinition{Name: output.SuggestedName, Trigger: output.Trigger, Execution: output.Execution}
+		if err := validateAITrigger(def.Trigger); err != nil {
+			return nil, err
+		}
+		if err := validateAIRequestedEngine(prompt, output.Status, def.Execution); err != nil {
+			return nil, err
+		}
 		if strings.TrimSpace(def.Name) == "" {
 			def.Name = currentName
 		}

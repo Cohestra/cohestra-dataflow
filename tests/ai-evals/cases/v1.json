@@ -366,7 +366,7 @@
       "request": {"prompt": "Every day at 02:30 UTC, copy table reporting.daily_sales through PostgreSQL connection warehouse-read to S3 connection eval-s3 bucket eval-reports key daily/sales.json."},
       "expect": {
         "activities": {"required": ["postgres.fetch", "sink.s3"]},
-        "trigger": {"type": "schedule", "schedule": "30 2 * * *"}
+        "trigger": {"type": "cron", "schedule": "30 2 * * *"}
       }
     },
     {

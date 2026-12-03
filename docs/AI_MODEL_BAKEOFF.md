@@ -3,8 +3,10 @@
 > **Latest result (October 2026):** an 11-model CPU bake-off plus a top-5
 > base vs few-shot comparison on the v2 lakehouse suite selected `qwen3:8b`
 > with few-shot planner examples (14/17). See
-> [evals/cpu-bakeoff-20261016](evals/cpu-bakeoff-20261016/README.md). The
-> August notes below are kept for history.
+> [evals/cpu-bakeoff-20261016](evals/cpu-bakeoff-20261016/README.md).
+> A December 2026 re-run of `qwen3:8b` + few-shot scored 13/17 on main and
+> 16/17 after planner fixes; see [evals/cpu-rerun-20261202](evals/cpu-rerun-20261202/README.md).
+> The August notes below are kept for history.
 
 This runbook selects an Ollama model for the DataFlow pipeline planner. Run the
 same versioned corpus, prompt, schema, API build, context window, and generation

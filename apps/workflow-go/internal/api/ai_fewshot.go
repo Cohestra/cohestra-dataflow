@@ -2,9 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dataflow-poc/workflow-go/internal/model"
 )
 
 // Few-shot planner examples ("runtime training"). A held-out bake-off showed
@@ -68,14 +71,32 @@ var aiFewShotExamples = []aiFewShotExample{
 	},
 	{
 		Category: "branching",
-		Request:  "Consume Kafka connection example-events topic sensor.readings, then fork: land everything through S3 connection example-landing in bucket landing key sensors/raw.jsonl as bronze, and send rows where temp > 90 through ClickHouse connection example-marts to table gold.hot_sensors as gold.",
+		// Three zones, two of them with a transform: each branch is its own
+		// chain from the fork, and every transform feeds its own sink.
+		Request: "Consume Kafka connection example-events topic sensor.readings, then fork into three zones: land everything through S3 connection example-landing in bucket landing key sensors/raw.jsonl as bronze; keep only the device_id, temp and ts fields and upsert through PostgreSQL connection example-crm-pg into table ops.sensor_readings on conflict key device_id as silver; and send rows where temp > 90 through ClickHouse connection example-marts to table gold.hot_sensors as gold.",
 		Output: fsReady("Sensor medallion fan-out", []map[string]interface{}{
 			fsNode("n1", "Sensor readings", "kafka.fetch", map[string]interface{}{"connectionId": "example-events", "topic": "sensor.readings"}),
 			fsNode("n2", "Fork", "flow.fork", map[string]interface{}{}),
 			fsNode("n3", "Bronze landing", "sink.s3", map[string]interface{}{"connectionId": "example-landing", "bucket": "landing", "key": "sensors/raw.jsonl", "format": "jsonl", "layer": "bronze"}),
-			fsNode("n4", "Hot readings", "transform.filter", map[string]interface{}{"predicate": "r.temp > 90"}),
-			fsNode("n5", "Gold mart", "sink.clickhouse", map[string]interface{}{"connectionId": "example-marts", "table": "gold.hot_sensors", "layer": "gold"}),
-		}, []map[string]string{fsEdge("n1", "n2"), fsEdge("n2", "n3"), fsEdge("n2", "n4"), fsEdge("n4", "n5")}),
+			fsNode("n4", "Reading fields", "transform.select", map[string]interface{}{"expression": "({device_id: r.device_id, temp: r.temp, ts: r.ts})"}),
+			fsNode("n5", "Silver readings", "sink.postgres", map[string]interface{}{"connectionId": "example-crm-pg", "table": "ops.sensor_readings", "writeMode": "upsert", "conflictKey": "device_id", "layer": "silver"}),
+			fsNode("n6", "Hot readings", "transform.filter", map[string]interface{}{"predicate": "r.temp > 90"}),
+			fsNode("n7", "Gold mart", "sink.clickhouse", map[string]interface{}{"connectionId": "example-marts", "table": "gold.hot_sensors", "layer": "gold"}),
+		}, []map[string]string{fsEdge("n1", "n2"), fsEdge("n2", "n3"), fsEdge("n2", "n4"), fsEdge("n4", "n5"), fsEdge("n2", "n6"), fsEdge("n6", "n7")}),
+	},
+	{
+		// Spark/Flink SQL engines: the transformation is one SELECT over the
+		// "source" view, so the graph is only a source and a sink.
+		Category: "engine",
+		Request:  "Using the Spark SQL engine, read S3 connection example-landing bucket landing key orders/2026.parquet, total the amount per region in SQL, and write through Iceberg connection example-lake to namespace lake table revenue_by_region as gold.",
+		Output: func() aiFewShotOutput {
+			out := fsReady("Revenue by region (Spark)", []map[string]interface{}{
+				fsNode("n1", "Orders", "s3.fetch", map[string]interface{}{"connectionId": "example-landing", "bucket": "landing", "key": "orders/2026.parquet"}),
+				fsNode("n2", "Revenue by region", "sink.iceberg", map[string]interface{}{"connectionId": "example-lake", "namespace": "lake", "table": "revenue_by_region"}),
+			}, []map[string]string{fsEdge("n1", "n2")})
+			out.Execution = map[string]string{"engine": "spark-sql", "transformSql": "SELECT region, SUM(amount) AS revenue FROM source GROUP BY region"}
+			return out
+		}(),
 	},
 	{
 		Category: "branching",
@@ -127,6 +148,57 @@ func aiCallTimeout() time.Duration {
 	return 4 * time.Minute
 }
 
+// aiTriggerTypes are the trigger types the runtime understands; anything else
+// saves but never fires.
+var aiTriggerTypes = []string{"manual", "cron", "webhook", "event", "asset"}
+
+// validateAITrigger rejects a planner trigger the runtime would ignore, so the
+// repair round can correct it instead of the user saving a pipeline that never
+// runs on schedule.
+func validateAITrigger(trigger model.Trigger) error {
+	known := false
+	for _, kind := range aiTriggerTypes {
+		known = known || trigger.Type == kind
+	}
+	if !known {
+		return fmt.Errorf("trigger.type %q is not one of %s", trigger.Type, strings.Join(aiTriggerTypes, ", "))
+	}
+	// Temporal also accepts descriptors such as @daily or "@every 2h", which a
+	// refine must keep when the user typed one on the canvas.
+	if trigger.Type == "cron" && !strings.HasPrefix(strings.TrimSpace(trigger.Schedule), "@") && len(strings.Fields(trigger.Schedule)) != 5 {
+		return fmt.Errorf("cron trigger.schedule %q must have 5 fields: minute hour day-of-month month day-of-week (UTC)", trigger.Schedule)
+	}
+	return nil
+}
+
+// aiRequestedEngine is the SQL engine the user's own words ask for ("" when
+// none). For a refine only the requested change counts, not the current
+// pipeline JSON in front of it.
+func aiRequestedEngine(prompt string) string {
+	if i := strings.LastIndex(prompt, "Apply this change: "); i >= 0 {
+		prompt = prompt[i+len("Apply this change: "):]
+	}
+	lower := strings.ToLower(prompt)
+	switch {
+	case containsAny(lower, []string{"spark sql", "spark-sql", "sparksql"}):
+		return "spark-sql"
+	case containsAny(lower, []string{"flink sql", "flink-sql", "flinksql"}):
+		return "flink-sql"
+	}
+	return ""
+}
+
+// validateAIRequestedEngine sends a ready proposal back for repair when the
+// user named a SQL engine but the model left execution out; without it the
+// pipeline runs on the default workflow engine instead.
+func validateAIRequestedEngine(prompt string, status aiPipelineStatus, execution *model.ExecutionConfig) error {
+	engine := aiRequestedEngine(prompt)
+	if status != aiPipelineReady || engine == "" || (execution != nil && execution.Engine == engine) {
+		return nil
+	}
+	return fmt.Errorf("the user asked for the %s engine: set execution.engine to %q and put the transformation as one SELECT ... FROM source in execution.transformSql", engine, engine)
+}
+
 // aiKeepAlive is how long Ollama keeps the planner model loaded after a call
 // (OLLAMA_KEEP_ALIVE, default 30m). Ollama's own default is 5m, after which the
 // next request reloads ~5 GB of weights before it can start. Accepts a Go
@@ -152,6 +224,9 @@ func aiFewShotCategories(prompt string) []string {
 	lower := strings.ToLower(prompt)
 	if strings.Contains(prompt, "Current pipeline JSON:") {
 		return []string{"refine", "linear"}
+	}
+	if containsAny(lower, []string{"spark", "flink", "sql engine"}) {
+		return []string{"engine", "linear"}
 	}
 	if containsAny(lower, []string{"fork", "branch", "join", "merge", "combine", " both ", "fan out", "fan-out", "also send", "and also"}) {
 		return []string{"branching", "linear"}

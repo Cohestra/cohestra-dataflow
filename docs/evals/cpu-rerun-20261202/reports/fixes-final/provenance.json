@@ -1,0 +1,33 @@
+{
+  "commit": "branch ccr-d8fd4a1b-pj4o5p-ai-planner-accuracy (this PR)",
+  "model": "qwen3:8b",
+  "details": {
+    "parent_model": "qwen3_8b.gguf",
+    "format": "gguf",
+    "family": "qwen3",
+    "families": [
+      "qwen3"
+    ],
+    "parameter_size": "8.2B",
+    "quantization_level": "Q4_K_M",
+    "runner": "llamacpp"
+  },
+  "modelInfo": {
+    "general.parameter_count": 8190735360,
+    "qwen3.context_length": 40960
+  },
+  "options": {
+    "temperature": 0,
+    "seed": 42,
+    "think": false
+  },
+  "apiEnv": [
+    "OLLAMA_NUM_CTX=8192",
+    "AI_FEW_SHOT=true",
+    "OLLAMA_TIMEOUT_SECONDS=480"
+  ],
+  "harness": "docs/evals/cpu-bakeoff-20261016/tooling (eval_harness_test.go overlay, ee build)",
+  "cases": "tests/ai-evals/cases/v2-datalake.json",
+  "host": "4 vCPU, 15 GiB RAM, CPU-only",
+  "ollama": "0.40.5 native, CPU-only; model blob sha256:120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4 (Docker Hub ai/qwen3:8b-q4_K_M)"
+}
