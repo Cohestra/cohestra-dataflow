@@ -41,6 +41,8 @@ type Server struct {
 	// alert when the newest across replicas is older than a day or two.
 	RetentionLastSuccess prometheus.Gauge
 	RetentionFailures    prometheus.Counter
+	// EventsDeadLettered counts pipeline events moved to the dead-letter stream.
+	EventsDeadLettered prometheus.Counter
 }
 
 func New(ctx context.Context, cfg config.Config) (*Server, error) {
@@ -95,11 +97,12 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	durations := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "dataflow_http_request_duration_seconds", Help: "API request latency.", Buckets: prometheus.DefBuckets}, []string{"method"})
 	retentionLastSuccess := prometheus.NewGauge(prometheus.GaugeOpts{Name: "dataflow_data_retention_last_success_timestamp_seconds", Help: "Unix time of the last successful data retention purge by this API replica (0 until one runs)."})
 	retentionFailures := prometheus.NewCounter(prometheus.CounterOpts{Name: "dataflow_data_retention_failures_total", Help: "Data retention purges that failed."})
-	registry.MustRegister(requests, durations, retentionLastSuccess, retentionFailures)
+	deadLettered := prometheus.NewCounter(prometheus.CounterOpts{Name: "dataflow_pipeline_events_dead_lettered_total", Help: "Pipeline events moved to dataflow:pipeline-events:dead after repeated delivery failures."})
+	registry.MustRegister(requests, durations, retentionLastSuccess, retentionFailures, deadLettered)
 	return &Server{
 		Config: cfg, DB: db, Redis: redis.NewClient(redisOptions), Temporal: temporalClients,
 		HTTP: &http.Client{Timeout: 30 * time.Second}, SafeHTTP: security.NewHTTPClient(30 * time.Second), Registry: registry, Requests: requests, Durations: durations,
-		RetentionLastSuccess: retentionLastSuccess, RetentionFailures: retentionFailures,
+		RetentionLastSuccess: retentionLastSuccess, RetentionFailures: retentionFailures, EventsDeadLettered: deadLettered,
 		Payloads:   &activities.Payloads{DB: db, Store: store, PlatformKey: platformKey, MaxPayloadBytes: cfg.MaxPayloadBytes},
 		Connectors: connectors.Load(cfg.ConnectorsDir),
 	}, nil
