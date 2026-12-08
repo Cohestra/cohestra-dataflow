@@ -26,6 +26,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       CONTROL_TEST_DATABASE_URL: postgres://dataflow:dataflow@127.0.0.1:5432/controls_test?sslmode=disable
     steps:
@@ -38,6 +47,20 @@ jobs:
         run: |
           for migration in db/[0-9][0-9][0-9]_*.sql; do
             psql "$CONTROL_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Verify the pipeline event stream survives undeliverable events
+        working-directory: apps/workflow-go
+        env:
+          EVENT_STREAM_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+          REQUIRED_TESTS: >-
+            TestPoisonEventDoesNotBlockLaterEvents
+            TestTransientEventFailureIsRetried
+            TestPendingEventWaitsForItsBackoff
+        run: |
+          set -o pipefail
+          go test -race ./internal/api -run '^Test(PoisonEvent|TransientEvent|PendingEvent)' -count=1 -v | tee /tmp/event-stream.log
+          for name in $REQUIRED_TESTS; do
+            grep -q -- "--- PASS: $name " /tmp/event-stream.log || { echo "::error::$name did not pass"; exit 1; }
           done
       - name: Verify schema migrations upgrade existing databases
         working-directory: apps/workflow-go
