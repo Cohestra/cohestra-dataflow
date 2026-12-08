@@ -60,6 +60,16 @@ kubectl rollout status deployment/api -n dataflow
 kubectl rollout status deployment/web -n dataflow
 ```
 
+On start the API applies any `db/NNN_*.sql` migration the database has not
+recorded in `schema_migrations`, through `DATABASE_URL` (the schema owner) and
+under an advisory lock, so `helm upgrade` and `docker compose up` bring an
+existing database up to date. A database created before this table existed is
+adopted on the first start: files whose objects already exist are recorded
+without running. A failed migration stops the API with the error, and the
+database keeps every file before it. To run migrations yourself instead, set
+`MIGRATE_ON_START=false`; the API then refuses to start in production while
+any file is unapplied.
+
 For production, use persistent storage and highly available backing services
 appropriate to your SLOs. Expose only the web ingress; keep databases, workers,
 and internal service ports private.
