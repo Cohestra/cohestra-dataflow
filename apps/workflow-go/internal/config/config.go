@@ -51,6 +51,10 @@ type Config struct {
 	HTTPReadTimeout  time.Duration
 	HTTPIdleTimeout  time.Duration
 	HTTPWriteTimeout time.Duration
+	// MigrationsDir holds db/NNN_*.sql; the API applies the missing ones at
+	// startup through DatabaseURL unless MigrateOnStart is false.
+	MigrationsDir  string
+	MigrateOnStart bool
 	// MailConfigured is true when SMTP_HOST or SMTP_USER is set, so the API
 	// can send invitation and verification email.
 	MailConfigured bool
@@ -81,6 +85,8 @@ func Load() Config {
 		AppURL:                       env("APP_URL", "http://localhost:3000"),
 		DatabaseURL:                  env("DATABASE_URL", "postgres://dataflow:dataflow@localhost:5432/dataflow"),
 		AppDatabaseURL:               env("APP_DATABASE_URL", env("DATABASE_URL", "postgres://dataflow:dataflow@localhost:5432/dataflow")),
+		MigrationsDir:                env("MIGRATIONS_DIR", "/usr/share/dataflow/migrations"),
+		MigrateOnStart:               os.Getenv("MIGRATE_ON_START") != "false",
 		RedisURL:                     env("REDIS_URL", "redis://localhost:6379"),
 		TemporalAddress:              env("TEMPORAL_ADDRESS", "localhost:7233"),
 		TemporalNamespace:            env("TEMPORAL_NAMESPACE", "default"),

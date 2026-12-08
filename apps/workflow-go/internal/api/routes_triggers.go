@@ -307,6 +307,38 @@ func (s *Server) assetEventSubscriber(ctx context.Context) {
 	}
 }
 
+// eventAdmissionError is the error fireExecution would return for def on
+// every attempt: a pipeline activated before an admission or node-policy rule
+// was tightened.
+func eventAdmissionError(def model.PipelineDefinition) error {
+	if err := model.ValidateAgentAdmission(def); err != nil {
+		return err
+	}
+	return model.ValidateNodePolicies(def)
+}
+
+// rejectEvent logs and audits an event the pipeline can never accept. Only
+// stream events (with an eventId) are audited, once each thanks to the done
+// key; the fire-and-forget pub/sub path has no id and could flood the log.
+func (s *Server) rejectEvent(ctx context.Context, tenantID, pipelineID, topic, eventID string, reason error) {
+	if eventID == "" {
+		slog.Debug("pipeline rejected a pub/sub event", "tenant", tenantID, "pipeline", pipelineID, "topic", topic, "error", reason)
+		return
+	}
+	slog.Warn("pipeline rejected an event trigger", "tenant", tenantID, "pipeline", pipelineID, "topic", topic, "eventId", eventID, "error", reason)
+	metadata := map[string]interface{}{"topic": topic, "eventId": eventID, "error": reason.Error()}
+	err := s.DB.TenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO audit_log (tenant_id,action,resource,metadata) VALUES ($1,'pipeline.event_rejected',$2,$3)`, tenantID, pipelineID, metadata)
+		return err
+	})
+	if err != nil {
+		slog.Error("audit write failed", "action", "pipeline.event_rejected", "resource", pipelineID, "tenant", tenantID, "error", err)
+	}
+}
+
+// deliverEvent starts every active pipeline listening on topic. It returns
+// false when a delivery may succeed later (database, Redis lock or Temporal
+// trouble); rejected and quota-limited deliveries count as done.
 func (s *Server) deliverEvent(ctx context.Context, tenantID string, environment model.Environment, topic, message, eventID string, allowAsset bool) bool {
 	assetURN := ""
 	if allowAsset && strings.HasPrefix(topic, "asset.materialized.") {
@@ -339,6 +371,18 @@ func (s *Server) deliverEvent(ctx context.Context, tenantID string, environment 
 			}
 			continue
 		}
+		if rejectErr := eventAdmissionError(def); rejectErr != nil {
+			// Retrying cannot succeed until someone changes the pipeline;
+			// record it once instead of redelivering the event forever.
+			s.rejectEvent(ctx, tenantID, stringValue(row["id"]), topic, eventID, rejectErr)
+			if doneKey != "" {
+				_ = s.Redis.Set(ctx, doneKey, "rejected", 30*24*time.Hour).Err()
+			}
+			if lockKey != "" {
+				_ = s.Redis.Del(ctx, lockKey).Err()
+			}
+			continue
+		}
 		payload := &model.DataRef{Type: "inline", Key: base64.StdEncoding.EncodeToString([]byte(message)), TenantID: tenantID, SizeBytes: len(message)}
 		triggerType := "event"
 		if def.Trigger.Type == "asset" {
@@ -365,54 +409,5 @@ func (s *Server) deliverEvent(ctx context.Context, tenantID string, environment 
 }
 
 func (s *Server) consumePipelineEventStream(ctx context.Context) {
-	const stream, group, consumer = "dataflow:pipeline-events", "dataflow-api", "control-plane"
-	if err := s.Redis.XGroupCreateMkStream(ctx, stream, group, "0").Err(); err != nil && !strings.Contains(err.Error(), "BUSYGROUP") {
-		slog.Error("event stream group failed", "error", err)
-		return
-	}
-	pending := true
-	for ctx.Err() == nil {
-		start := "0"
-		block := time.Duration(0)
-		if !pending {
-			start = ">"
-			block = 5 * time.Second
-		}
-		result, err := s.Redis.XReadGroup(ctx, &redis.XReadGroupArgs{Group: group, Consumer: consumer, Streams: []string{stream, start}, Count: 20, Block: block}).Result()
-		if err == redis.Nil {
-			pending = false
-			continue
-		}
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			slog.Warn("event stream read failed", "error", err)
-			time.Sleep(time.Second)
-			continue
-		}
-		retry := false
-		count := 0
-		for _, batch := range result {
-			for _, item := range batch.Messages {
-				count++
-				field := func(name string) string { return stringValue(item.Values[name]) }
-				ok := s.deliverEvent(ctx, field("tenantId"), model.Environment(field("environment")), field("topic"), field("payload"), field("eventId"), true)
-				if ok {
-					if ackErr := s.Redis.XAck(ctx, stream, group, item.ID).Err(); ackErr == nil {
-						_ = s.Redis.XDel(ctx, stream, item.ID).Err()
-					}
-				} else {
-					retry = true
-				}
-			}
-		}
-		if count == 0 {
-			pending = false
-		}
-		if retry {
-			pending = true
-			time.Sleep(time.Second)
-		}
-	}
+	newPipelineEventConsumer(s).run(ctx)
 }

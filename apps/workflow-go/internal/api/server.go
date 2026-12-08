@@ -36,6 +36,8 @@ type Server struct {
 	Connectors *connectors.Registry
 	Requests   *prometheus.CounterVec
 	Durations  *prometheus.HistogramVec
+	// EventsDeadLettered counts pipeline events moved to the dead-letter stream.
+	EventsDeadLettered prometheus.Counter
 }
 
 func New(ctx context.Context, cfg config.Config) (*Server, error) {
@@ -88,10 +90,11 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	registry := prometheus.NewRegistry()
 	requests := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dataflow_http_requests_total", Help: "HTTP requests handled by the API."}, []string{"method", "status"})
 	durations := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "dataflow_http_request_duration_seconds", Help: "API request latency.", Buckets: prometheus.DefBuckets}, []string{"method"})
-	registry.MustRegister(requests, durations)
+	deadLettered := prometheus.NewCounter(prometheus.CounterOpts{Name: "dataflow_pipeline_events_dead_lettered_total", Help: "Pipeline events moved to dataflow:pipeline-events:dead after repeated delivery failures."})
+	registry.MustRegister(requests, durations, deadLettered)
 	return &Server{
 		Config: cfg, DB: db, Redis: redis.NewClient(redisOptions), Temporal: temporalClients,
-		HTTP: &http.Client{Timeout: 30 * time.Second}, SafeHTTP: security.NewHTTPClient(30 * time.Second), Registry: registry, Requests: requests, Durations: durations,
+		HTTP: &http.Client{Timeout: 30 * time.Second}, SafeHTTP: security.NewHTTPClient(30 * time.Second), Registry: registry, Requests: requests, Durations: durations, EventsDeadLettered: deadLettered,
 		Payloads:   &activities.Payloads{DB: db, Store: store, PlatformKey: platformKey, MaxPayloadBytes: cfg.MaxPayloadBytes},
 		Connectors: connectors.Load(cfg.ConnectorsDir),
 	}, nil
