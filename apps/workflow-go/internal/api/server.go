@@ -145,7 +145,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerAI(private)
 	s.registerBilling(private)
 	mux.Handle("/api/", s.protected(private))
-	return s.metrics(middleware(mux))
+	return s.writeDeadlines(s.metrics(middleware(mux)))
 }
 
 func (s *Server) metrics(next http.Handler) http.Handler {

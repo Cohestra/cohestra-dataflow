@@ -21,6 +21,12 @@ Production-mode requirements:
 - VM uses a dedicated service account with only explicit IAM grants.
 - Internal failures are logged with request context but returned as a generic
   error; logs must not include credentials or raw tenant payloads.
+- The API's HTTP server cuts slow clients even when reached directly: 10s for
+  headers, `API_READ_TIMEOUT_SECONDS` (60) for the whole request,
+  `API_IDLE_TIMEOUT_SECONDS` (120) for idle keep-alive connections and
+  `API_WRITE_TIMEOUT_SECONDS` (120) per response. AI planning gets two model
+  calls plus a minute (`2 × OLLAMA_TIMEOUT_SECONDS + 60s`) and the audit export
+  10 minutes.
 - Reverse proxy replaces client forwarding headers so rate-limit identity cannot
   be spoofed through `X-Forwarded-For`.
 - Images and dependencies are pinned, scanned, inventoried in an SBOM, and signed.

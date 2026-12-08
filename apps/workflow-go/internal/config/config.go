@@ -45,6 +45,12 @@ type Config struct {
 	InternalDemoFeatures         bool
 	// Production is NODE_ENV=production (the Helm chart's runtime.production).
 	Production bool
+	// HTTP server timeouts (API_READ_TIMEOUT_SECONDS, API_IDLE_TIMEOUT_SECONDS,
+	// API_WRITE_TIMEOUT_SECONDS); AI planning and the audit export get longer
+	// write deadlines. 0 disables read or write; idle 0 uses the read timeout.
+	HTTPReadTimeout  time.Duration
+	HTTPIdleTimeout  time.Duration
+	HTTPWriteTimeout time.Duration
 	// MigrationsDir holds db/NNN_*.sql; the API applies the missing ones at
 	// startup through DatabaseURL unless MigrateOnStart is false.
 	MigrationsDir  string
@@ -113,6 +119,9 @@ func Load() Config {
 		InternalDemoFeatures:         boolEnv("INTERNAL_DEMO_FEATURES"),
 		BillingEnabled:               boolEnv("BILLING_ENABLED"),
 		Production:                   os.Getenv("NODE_ENV") == "production",
+		HTTPReadTimeout:              time.Duration(intEnv("API_READ_TIMEOUT_SECONDS", 60)) * time.Second,
+		HTTPIdleTimeout:              time.Duration(intEnv("API_IDLE_TIMEOUT_SECONDS", 120)) * time.Second,
+		HTTPWriteTimeout:             time.Duration(intEnv("API_WRITE_TIMEOUT_SECONDS", 120)) * time.Second,
 		MailConfigured:               os.Getenv("SMTP_HOST") != "" || os.Getenv("SMTP_USER") != "",
 		AuditRetentionDays:           intEnv("AUDIT_RETENTION_DAYS", 90),
 		ExecutionRetentionDays:       intEnv("EXECUTION_RETENTION_DAYS", 90),
