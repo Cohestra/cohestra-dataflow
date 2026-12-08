@@ -4,7 +4,15 @@
 -- so the policies below filter rows automatically. The `dataflow` user
 -- (used by the postgres init scripts) stays superuser and bypasses RLS.
 
-CREATE ROLE dataflow_app LOGIN PASSWORD 'dataflow_app';
+-- Roles are cluster-wide: another database on the same server (or an operator)
+-- may have created it already.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dataflow_app') THEN
+    CREATE ROLE dataflow_app LOGIN PASSWORD 'dataflow_app';
+  END IF;
+END
+$$;
 GRANT USAGE ON SCHEMA public TO dataflow_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO dataflow_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO dataflow_app;

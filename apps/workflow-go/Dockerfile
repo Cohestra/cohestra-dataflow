@@ -16,5 +16,7 @@ FROM alpine:3.21
 RUN apk -U upgrade --no-cache && addgroup -S dataflow && adduser -S dataflow -G dataflow
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/api /out/activity-worker /out/workflow-worker /usr/local/bin/
+# The API applies the missing db/NNN_*.sql files at startup (MIGRATIONS_DIR).
+COPY db/[0-9][0-9][0-9]_*.sql /usr/share/dataflow/migrations/
 USER dataflow
 ENTRYPOINT ["workflow-worker"]
