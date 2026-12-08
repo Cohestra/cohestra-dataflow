@@ -62,6 +62,22 @@ jobs:
           for name in $REQUIRED_TESTS; do
             grep -q -- "--- PASS: $name " /tmp/event-stream.log || { echo "::error::$name did not pass"; exit 1; }
           done
+      - name: Verify schema migrations upgrade existing databases
+        working-directory: apps/workflow-go
+        env:
+          MIGRATION_TEST_DATABASE_URL: ${{ env.CONTROL_TEST_DATABASE_URL }}
+          REQUIRED_TESTS: >-
+            TestMigrationsApplyInOrderToAnEmptyDatabase
+            TestMigrationsUpgradeADatabaseCreatedBeforeTheRunner
+            TestMigrationsResumeAnInterruptedAdoption
+            TestConcurrentRunnersApplyEachMigrationOnce
+            TestFailedMigrationRollsBackAndStaysPending
+        run: |
+          set -o pipefail
+          go test -race ./internal/migrate -count=1 -v | tee /tmp/migrate.log
+          for name in $REQUIRED_TESTS; do
+            grep -q -- "--- PASS: $name " /tmp/migrate.log || { echo "::error::$name did not pass"; exit 1; }
+          done
       - name: Verify durable controls with real transactions and RLS
         working-directory: apps/workflow-go
         env:
