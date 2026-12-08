@@ -63,6 +63,7 @@ flowchart LR
 One Go module builds three binaries from one Dockerfile:
 
 - `api`: a standard-library HTTP server plus background retention, backfill, and asset-event work.
+  The retention purge (`*_RETENTION_DAYS`) runs 1-5 minutes after each API start and then daily, one replica at a time (`pg_try_advisory_lock`); alert on `dataflow_data_retention_last_success_timestamp_seconds` (max across replicas) older than two days, or a rising `dataflow_data_retention_failures_total`.
 - `workflow-worker`: registers deterministic workflows and performs no direct database or network I/O.
 - `activity-worker`: owns database and external-system I/O, connector pools, payload storage, and outbox dispatchers.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"time"
 
@@ -36,6 +37,10 @@ type Server struct {
 	Connectors *connectors.Registry
 	Requests   *prometheus.CounterVec
 	Durations  *prometheus.HistogramVec
+	// RetentionLastSuccess is the Unix time of this replica's last purge;
+	// alert when the newest across replicas is older than a day or two.
+	RetentionLastSuccess prometheus.Gauge
+	RetentionFailures    prometheus.Counter
 	// EventsDeadLettered counts pipeline events moved to the dead-letter stream.
 	EventsDeadLettered prometheus.Counter
 }
@@ -90,11 +95,14 @@ func New(ctx context.Context, cfg config.Config) (*Server, error) {
 	registry := prometheus.NewRegistry()
 	requests := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dataflow_http_requests_total", Help: "HTTP requests handled by the API."}, []string{"method", "status"})
 	durations := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "dataflow_http_request_duration_seconds", Help: "API request latency.", Buckets: prometheus.DefBuckets}, []string{"method"})
+	retentionLastSuccess := prometheus.NewGauge(prometheus.GaugeOpts{Name: "dataflow_data_retention_last_success_timestamp_seconds", Help: "Unix time of the last successful data retention purge by this API replica (0 until one runs)."})
+	retentionFailures := prometheus.NewCounter(prometheus.CounterOpts{Name: "dataflow_data_retention_failures_total", Help: "Data retention purges that failed."})
 	deadLettered := prometheus.NewCounter(prometheus.CounterOpts{Name: "dataflow_pipeline_events_dead_lettered_total", Help: "Pipeline events moved to dataflow:pipeline-events:dead after repeated delivery failures."})
-	registry.MustRegister(requests, durations, deadLettered)
+	registry.MustRegister(requests, durations, retentionLastSuccess, retentionFailures, deadLettered)
 	return &Server{
 		Config: cfg, DB: db, Redis: redis.NewClient(redisOptions), Temporal: temporalClients,
-		HTTP: &http.Client{Timeout: 30 * time.Second}, SafeHTTP: security.NewHTTPClient(30 * time.Second), Registry: registry, Requests: requests, Durations: durations, EventsDeadLettered: deadLettered,
+		HTTP: &http.Client{Timeout: 30 * time.Second}, SafeHTTP: security.NewHTTPClient(30 * time.Second), Registry: registry, Requests: requests, Durations: durations,
+		RetentionLastSuccess: retentionLastSuccess, RetentionFailures: retentionFailures, EventsDeadLettered: deadLettered,
 		Payloads:   &activities.Payloads{DB: db, Store: store, PlatformKey: platformKey, MaxPayloadBytes: cfg.MaxPayloadBytes},
 		Connectors: connectors.Load(cfg.ConnectorsDir),
 	}, nil
@@ -156,24 +164,57 @@ func (s *Server) StartBackground(ctx context.Context) {
 	go s.assetEventSubscriber(ctx)
 }
 
-// dataRetention purges database rows past their configured retention window.
+// dataRetention purges database rows past their configured retention window:
+// a few minutes after startup, then daily. Waiting for the first 24h tick
+// meant API pods replaced by deploys or restarts more often never purged.
 // The Redis stream is intentionally excluded: successful entries are already
 // XACKed and deleted, while trimming a backlog could drop undelivered events.
 func (s *Server) dataRetention(ctx context.Context) {
-	ticker := time.NewTicker(24 * time.Hour)
-	defer ticker.Stop()
+	timer := time.NewTimer(retentionStartDelay())
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			s.purgeAgedData(ctx)
+			timer.Reset(24 * time.Hour)
 		}
 	}
 }
 
-func (s *Server) purgeAgedData(ctx context.Context) {
-	_, err := s.DB.Pool.Exec(ctx, `SELECT public.purge_aged_data($1,$2,$3,$4,$5)`,
+// retentionStartDelay spreads the first purge over 1-5 minutes after startup,
+// so a rollout does not start every replica's purge at once.
+func retentionStartDelay() time.Duration {
+	return time.Minute + time.Duration(rand.Int64N(int64(4*time.Minute)))
+}
+
+// retentionLockKey keeps one purge running at a time across API replicas.
+const retentionLockKey int64 = 0x7075726765 // "purge"
+
+// purgeAgedData runs public.purge_aged_data unless another replica is already
+// purging, and reports whether it purged.
+func (s *Server) purgeAgedData(ctx context.Context) bool {
+	conn, err := s.DB.Pool.Acquire(ctx)
+	if err != nil {
+		s.retentionFailed(err)
+		return false
+	}
+	defer conn.Release()
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, retentionLockKey).Scan(&locked); err != nil {
+		s.retentionFailed(err)
+		return false
+	}
+	if !locked {
+		slog.Info("data retention purge skipped: another replica is purging")
+		return false
+	}
+	defer func() {
+		_, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, retentionLockKey)
+	}()
+	started := time.Now()
+	_, err = conn.Exec(ctx, `SELECT public.purge_aged_data($1,$2,$3,$4,$5)`,
 		s.Config.AuditRetentionDays,
 		s.Config.ExecutionRetentionDays,
 		s.Config.NodeRunRetentionDays,
@@ -181,8 +222,21 @@ func (s *Server) purgeAgedData(ctx context.Context) {
 		s.Config.OutboxRetentionDays,
 	)
 	if err != nil {
-		slog.Error("data retention purge failed", "error", err)
+		s.retentionFailed(err)
+		return false
 	}
+	if s.RetentionLastSuccess != nil {
+		s.RetentionLastSuccess.SetToCurrentTime()
+	}
+	slog.Info("data retention purge finished", "duration", time.Since(started).Round(time.Millisecond).String())
+	return true
+}
+
+func (s *Server) retentionFailed(err error) {
+	if s.RetentionFailures != nil {
+		s.RetentionFailures.Inc()
+	}
+	slog.Error("data retention purge failed", "error", err)
 }
 
 // checkRLSRole makes sure the API's database role is subject to row-level
