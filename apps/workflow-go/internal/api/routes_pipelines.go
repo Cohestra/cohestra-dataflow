@@ -21,6 +21,7 @@ import (
 func (s *Server) registerPipelines(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pipelines", handle(s.pipelineCreate))
 	mux.HandleFunc("GET /api/pipelines", handle(s.pipelineList))
+	mux.HandleFunc("GET /api/pipelines/limits", handle(s.pipelineLimitsGet))
 	mux.Handle("POST /api/pipelines/{rowId}/activate", s.pipelineAccess("editor", handle(s.pipelineActivate)))
 	mux.Handle("POST /api/pipelines/{rowId}/run", s.pipelineAccess("editor", handle(s.pipelineRun)))
 	mux.Handle("POST /api/pipelines/{rowId}/promote", s.pipelineAccess("admin", handle(func(w http.ResponseWriter, r *http.Request) error {
@@ -357,6 +358,26 @@ func (s *Server) pipelineGet(w http.ResponseWriter, r *http.Request) error {
 		return notFound(ErrNotFound, "not found")
 	}
 	jsonResponse(w, http.StatusOK, row)
+	return nil
+}
+
+// pipelineLimits is this deployment's size limits as the builder shows them;
+// 0 means unlimited. Keep the field names in step with apps/web's PipelineLimits.
+type pipelineLimits struct {
+	MaxNodes         int `json:"maxNodes"`
+	MaxEdges         int `json:"maxEdges"`
+	MaxFanout        int `json:"maxFanout"`
+	MaxConfigBytes   int `json:"maxConfigBytes"`
+	MaxParallelNodes int `json:"maxParallelNodes"`
+	MaxPageSize      int `json:"maxPageSize"`
+}
+
+func (s *Server) pipelineLimitsGet(w http.ResponseWriter, _ *http.Request) error {
+	cfg := s.Config
+	jsonResponse(w, http.StatusOK, pipelineLimits{
+		MaxNodes: cfg.MaxPipelineNodes, MaxEdges: cfg.MaxPipelineEdges, MaxFanout: cfg.MaxPipelineFanout,
+		MaxConfigBytes: cfg.MaxPipelineConfigBytes, MaxParallelNodes: cfg.MaxPipelineMaxParallel, MaxPageSize: cfg.MaxPipelineNodePageSize,
+	})
 	return nil
 }
 

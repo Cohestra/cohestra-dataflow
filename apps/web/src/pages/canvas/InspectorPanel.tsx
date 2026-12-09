@@ -11,7 +11,7 @@ export function InspectorPanel({
   open, showMermaid, selected, selectedEdge, onClose, focusOnOpen,
   mermaidDraft, setMermaidDraft, mermaidValid, setMermaidValid, applyMermaid,
   onEdgeConditionChange,
-  onNodeChange, onNodeDelete,
+  onNodeChange, onNodeDelete, maxPageSize,
 }: {
   open: boolean;
   showMermaid: boolean;
@@ -27,6 +27,7 @@ export function InspectorPanel({
   onEdgeConditionChange: (id: string, condition: string) => void;
   onNodeChange: (id: string, patch: any) => void;
   onNodeDelete: (id: string) => void;
+  maxPageSize: number;
 }) {
   const body = useRef<HTMLDivElement>(null);
   // Keyboard activation moves focus to the first setting; Close returns it to the node.
@@ -83,7 +84,7 @@ export function InspectorPanel({
                   onChange={e => onEdgeConditionChange(selectedEdge.id, e.target.value)} />
               </div>
             ) : selected ? (
-              <ConfigPanel node={selected} onChange={onNodeChange} onDelete={onNodeDelete} />
+              <ConfigPanel node={selected} onChange={onNodeChange} onDelete={onNodeDelete} maxPageSize={maxPageSize} />
             ) : null}
           </div>
         </>

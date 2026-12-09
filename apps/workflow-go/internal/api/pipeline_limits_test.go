@@ -138,3 +138,27 @@ func TestControlStoredPipelineOverTheLimitsIsRefused(t *testing.T) {
 		t.Fatalf("pipeline status = %q, %v; the refused activation must not change it", status, err)
 	}
 }
+
+func TestPipelineLimitsEndpointReportsTheConfiguredLimits(t *testing.T) {
+	s := &Server{Config: smallPipelineLimits()}
+	mux := http.NewServeMux()
+	s.registerPipelines(mux)
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/pipelines/limits", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body.String())
+	}
+	var got map[string]int
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"maxNodes": 3, "maxEdges": 3, "maxFanout": 2, "maxConfigBytes": 64, "maxParallelNodes": 4, "maxPageSize": 100}
+	for key, value := range want {
+		if got[key] != value {
+			t.Errorf("%s = %d, want %d (body %s)", key, got[key], value, response.Body.String())
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("unexpected fields in %s", response.Body.String())
+	}
+}

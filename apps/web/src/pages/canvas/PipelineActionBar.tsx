@@ -5,7 +5,7 @@ import { Play, Rocket, Save } from 'lucide-react';
 // Kept as one component because the buttons' disabled state and the status
 // text are derived from the same graphReady/hasUnsavedChanges pair.
 export function PipelineActionBar({
-  msg, msgIsError, graphReady, firstValidationError, hasUnsavedChanges, isDirty,
+  msg, msgIsError, graphReady, firstValidationError, usage, usageWarning, limitsDescription, hasUnsavedChanges, isDirty,
   execution, setExecution, features,
   savedRowId, save, activate, run,
 }: {
@@ -13,6 +13,10 @@ export function PipelineActionBar({
   msgIsError: boolean;
   graphReady: boolean;
   firstValidationError?: string;
+  // Node and edge counts against this deployment's limits, e.g. "12 / 500 nodes · 11 / 1000 edges".
+  usage: string;
+  usageWarning: boolean;
+  limitsDescription: string;
   hasUnsavedChanges: boolean;
   isDirty: boolean;
   execution: any;
@@ -46,6 +50,11 @@ export function PipelineActionBar({
         )}
         <div className="pointer-events-auto flex items-center gap-1 rounded-2xl border border-gray-200 dark:border-white/9
           bg-white/95 dark:bg-[#0d1018]/90 px-2 py-2 shadow-xs dark:shadow-glass backdrop-blur-xl">
+          <span title={limitsDescription || undefined} aria-label={limitsDescription ? `${usage}. ${limitsDescription}` : usage}
+            className={`hidden whitespace-nowrap px-1.5 text-[11px] tabular-nums md:inline ${usageWarning ? 'font-medium text-amber-600 dark:text-amber-300' : 'text-gray-400 dark:text-white/35'}`}>
+            {usage}
+          </span>
+          <div className="hidden h-4 w-px bg-gray-200 md:block dark:bg-white/10" />
           <select className="max-w-32 bg-transparent text-xs text-gray-600 outline-hidden dark:text-white/60" aria-label="Execution engine" value={execution?.engine ?? 'workflow'} onChange={e => setExecution({ ...execution, engine: e.target.value })}>
             <option value="workflow">Workflow</option>
             <option value="stream-direct" disabled={!features.realtime}>Direct stream{!features.realtime ? ' · locked' : ''}</option>

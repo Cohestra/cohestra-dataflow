@@ -17,6 +17,7 @@ import { useApiQuery } from '../hooks/useApiQuery';
 import { definitionToFlow, flowToDefinition, applyGraphEdit, pipelineFingerprint } from '../utils/pipelineConvert';
 import { mergeAiProposal, describeProposalChanges } from '../utils/pipelineProposal';
 import { validatePipeline } from '../utils/validatePipeline';
+import { describeLimits, pipelineLimitErrors, pipelineUsage } from '../utils/pipelineLimits';
 import { deriveStage, displayEnvironment, type Stage } from '../utils/pipelineStage';
 import { NodePalette, MOBILE_RAIL_CLEARANCE, type CatId } from './canvas/NodePalette';
 import { ContextAddMenu, type ContextAddState } from './canvas/ContextAddMenu';
@@ -80,7 +81,6 @@ export default function PipelineCanvasPage() {
     nodes.map(node => ({ id: node.id, type: node.data.nodeType ?? node.type ?? '', label: node.data.label })),
     edges.map(edge => ({ id: edge.id, source: edge.source, target: edge.target })),
   ), [nodes, edges]);
-  const graphReady = graphValidationErrors.length === 0;
 
   const [activeCat, setActiveCat] = useState<CatId | null>(null);
   const [workspacePanel, setWorkspacePanel] = useState<WorkspacePanel>(null);
@@ -125,6 +125,8 @@ export default function PipelineCanvasPage() {
   // ref guard rather than rendering a single resource, so it doesn't fit the
   // data/error/loading shape.
   const pipelinesQuery = useApiQuery(() => api.listAllPipelines(), []);
+  // Without limits (still loading, or an older API) the server still enforces them on save.
+  const limits = useApiQuery(() => api.getPipelineLimits(), []).data;
   const upstreamPipelines = useMemo(() => {
     const byKey = new Map<string, { pipeline_key: string; name: string }>();
     (pipelinesQuery.data ?? []).forEach((row: any) => { if (!byKey.has(row.pipeline_key)) byKey.set(row.pipeline_key, row); });
@@ -313,7 +315,12 @@ export default function PipelineCanvasPage() {
     } : undefined,
   }, baseDefinition);
 
-  const definitionFingerprint = pipelineFingerprint(buildDefinition());
+  const draftDefinition = buildDefinition();
+  const definitionFingerprint = pipelineFingerprint(draftDefinition);
+  const limitErrors = pipelineLimitErrors(draftDefinition, limits);
+  const validationErrors = limitErrors.length ? [...graphValidationErrors, ...limitErrors] : graphValidationErrors;
+  const graphReady = validationErrors.length === 0;
+  const limitUsage = pipelineUsage(draftDefinition.nodes.length, draftDefinition.edges.length, limits);
   const aiProposalStale = aiProposal !== null && aiProposalFingerprint !== definitionFingerprint;
   const hasUnsavedChanges = savedRowId !== null && savedFingerprint !== definitionFingerprint;
   // A never-saved draft is unsaved work once it has nodes.
@@ -337,10 +344,10 @@ export default function PipelineCanvasPage() {
 
   const validate = () => {
     const def = buildDefinition();
-    const errs = validatePipeline(
+    const errs = [...validatePipeline(
       def.nodes.map(n => ({ id: n.id, type: n.type, label: n.label })),
       def.edges,
-    );
+    ), ...pipelineLimitErrors(def, limits)];
     if (errs.length) { setMsg(errs[0].message, true); return false; }
     return true;
   };
@@ -587,7 +594,8 @@ export default function PipelineCanvasPage() {
         />
 
         <PipelineActionBar
-          msg={msg} msgIsError={status.error} graphReady={graphReady} firstValidationError={graphValidationErrors[0]?.message}
+          msg={msg} msgIsError={status.error} graphReady={graphReady} firstValidationError={validationErrors[0]?.message}
+          usage={limitUsage.text} usageWarning={limitUsage.nearLimit || limitErrors.some(e => e.type === 'LIMIT_NODES' || e.type === 'LIMIT_EDGES')} limitsDescription={describeLimits(limits)}
           hasUnsavedChanges={hasUnsavedChanges} isDirty={isDirty}
           execution={execution} setExecution={setExecution} features={features}
           savedRowId={savedRowId} save={save} activate={activate} run={run}
@@ -618,7 +626,7 @@ export default function PipelineCanvasPage() {
           patchEdgeCondition(id, condition);
           setSelectedEdge((s: any) => ({ ...s, data: { ...s.data, condition } }));
         }}
-        onNodeChange={patchNode} onNodeDelete={deleteNode}
+        onNodeChange={patchNode} onNodeDelete={deleteNode} maxPageSize={limits?.maxPageSize ?? 0}
       />
 
       {/* Execution monitor */}
@@ -647,7 +655,7 @@ export default function PipelineCanvasPage() {
 
       {blocker.state === 'blocked' && (
         <UnsavedChangesDialog
-          canSave={graphReady} reason={graphValidationErrors[0]?.message}
+          canSave={graphReady} reason={validationErrors[0]?.message}
           onStay={() => blocker.reset()}
           onDiscard={() => blocker.proceed()}
           onSave={async () => { if (await save()) blocker.proceed(); else blocker.reset(); }}
