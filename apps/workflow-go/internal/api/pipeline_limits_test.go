@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -160,5 +161,40 @@ func TestPipelineLimitsEndpointReportsTheConfiguredLimits(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Errorf("unexpected fields in %s", response.Body.String())
+	}
+}
+
+// Triggered runs (webhook, event, retry, backfill) all start in fireExecution,
+// which refuses a stored pipeline that is over the limits before any quota is
+// spent or workflow started.
+func TestTriggeredRunOverTheLimitsIsRefused(t *testing.T) {
+	cfg := smallPipelineLimits()
+	s := &Server{Config: cfg}
+	_, err := s.fireExecution(context.Background(), chainPipeline(4), "row", "webhook", model.EnvironmentTest, nil, "", "", "")
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) || httpErr.Status != http.StatusBadRequest || !strings.Contains(httpErr.Message, "exceeding the limit of 3") {
+		t.Fatalf("fireExecution over the node limit: err=%v; want a 400 naming the limit", err)
+	}
+}
+
+// An event for an over-limit pipeline can never be delivered, so it is
+// rejected once instead of being retried until it is dead-lettered.
+func TestEventForOverLimitPipelineIsRejectedForGood(t *testing.T) {
+	cfg := smallPipelineLimits()
+	if err := eventAdmissionError(chainPipeline(4), cfg); err == nil || !strings.Contains(err.Error(), "exceeding the limit of 3") {
+		t.Fatalf("eventAdmissionError over the node limit = %v", err)
+	}
+	if err := eventAdmissionError(chainPipeline(3), cfg); err != nil {
+		t.Fatalf("eventAdmissionError at the limit = %v", err)
+	}
+}
+
+func TestBackfillPageSizeStaysWithinTheLimit(t *testing.T) {
+	for _, tc := range []struct{ pageSize, limit, want int }{
+		{0, 100000, 10000}, {50000, 100000, 50000}, {200000, 100000, 100000}, {0, 5000, 5000}, {0, 0, 10000},
+	} {
+		if got := backfillPageSize(tc.pageSize, tc.limit); got != tc.want {
+			t.Errorf("backfillPageSize(%d, %d) = %d, want %d", tc.pageSize, tc.limit, got, tc.want)
+		}
 	}
 }

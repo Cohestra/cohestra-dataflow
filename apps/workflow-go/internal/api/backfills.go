@@ -125,7 +125,7 @@ func (s *Server) dispatchBackfills(ctx context.Context, limit int) (int, error) 
 			node.Ingestion.BackfillStart = timeValue(claimed["range_start"]).Format(time.RFC3339Nano)
 			node.Ingestion.BackfillEnd = timeValue(claimed["range_end"]).Format(time.RFC3339Nano)
 			node.Ingestion.StateKey = stringValue(claimed["partition_id"])
-			node.Ingestion.PageSize = int(math.Max(float64(node.Ingestion.PageSize), 10000))
+			node.Ingestion.PageSize = backfillPageSize(node.Ingestion.PageSize, s.Config.MaxPipelineNodePageSize)
 		}
 		_, err = s.fireExecution(ctx, def, stringValue(claimed["pipeline_id"]), "backfill", model.Environment(stringValue(claimed["environment"])), nil, "", "", stringValue(claimed["partition_id"]))
 		if err != nil {
@@ -150,4 +150,14 @@ func timeValue(value interface{}) time.Time {
 	}
 	t, _ := time.Parse(time.RFC3339, stringValue(value))
 	return t
+}
+
+// backfillPageSize reads backfill partitions at least 10000 rows a page, but
+// never above MAX_PIPELINE_NODE_PAGE_SIZE, which every run is checked against.
+func backfillPageSize(pageSize, limit int) int {
+	pageSize = int(math.Max(float64(pageSize), 10000))
+	if limit > 0 && pageSize > limit {
+		return limit
+	}
+	return pageSize
 }

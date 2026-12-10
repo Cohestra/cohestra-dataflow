@@ -76,6 +76,11 @@ func (s *Server) fireExecution(ctx context.Context, def model.PipelineDefinition
 	if err := model.ValidateNodePolicies(def); err != nil {
 		return "", err
 	}
+	// Every trigger but cron starts here, so a pipeline activated before the
+	// size limits (or before a limit was lowered) cannot keep running over it.
+	if err := validatePipelineLimits(def, s.Config); err != nil {
+		return "", badRequest(ErrInvalidRequest, err.Error())
+	}
 	if err := s.consumeQuota(ctx, def.TenantID); err != nil {
 		return "", err
 	}
