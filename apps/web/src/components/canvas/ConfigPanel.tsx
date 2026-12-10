@@ -41,8 +41,10 @@ function InstancePicker({ id, describedBy, provider, value, onChange }: {
   );
 }
 
-export function ConfigPanel({ node, onChange, onDelete }: {
+export function ConfigPanel({ node, onChange, onDelete, maxPageSize = 0 }: {
   node: Node; onChange: (id: string, patch: any) => void; onDelete: (id: string) => void;
+  // MAX_PIPELINE_NODE_PAGE_SIZE; 0 is unlimited.
+  maxPageSize?: number;
 }) {
   const { byType } = useCatalog();
   const uid = useId();
@@ -115,8 +117,14 @@ export function ConfigPanel({ node, onChange, onDelete }: {
                 onChange={e => onChange(node.id, { ingestion: { ...ing, backfillStart: e.target.value } })} />
             </label>
             <label className="glass-label">Page size
-              <input className="glass-input" type="number" value={ing.pageSize ?? 100}
+              <input className="glass-input" type="number" min={1} max={maxPageSize > 0 ? maxPageSize : undefined} value={ing.pageSize ?? 100}
+                aria-describedby={maxPageSize > 0 ? `${uid}-page-size-limit` : undefined}
                 onChange={e => onChange(node.id, { ingestion: { ...ing, pageSize: +e.target.value } })} />
+              {maxPageSize > 0 && (
+                <span id={`${uid}-page-size-limit`} className={`text-[10px] ${(ing.pageSize ?? 100) > maxPageSize ? 'text-red-600 dark:text-red-300' : 'opacity-60'}`}>
+                  Up to {maxPageSize.toLocaleString()} rows per page.
+                </span>
+              )}
             </label>
           </>)}
         </fieldset>

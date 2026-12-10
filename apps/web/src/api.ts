@@ -2,6 +2,7 @@
 // (set via setAccessToken) and includes credentials so the refresh
 // cookie travels on /api/auth/* calls.
 import type { Dataset, QuerySpec, TimeRange } from './components/analytics/types';
+import type { PipelineLimits } from './utils/pipelineLimits';
 
 let accessToken: string | null = null;
 let onUnauthorized: () => Promise<boolean> = async () => false;
@@ -91,6 +92,7 @@ export const api = {
   listPipelines,
   listAllPipelines,
   getPipeline: (rowId: string) => request(`/api/pipelines/${rowId}`).then(j),
+  getPipelineLimits: (): Promise<PipelineLimits> => request('/api/pipelines/limits').then(j),
   planBackfill: (rowId: string, body: { from: string; to: string; partitionDays: number; maxConcurrency: number }) =>
     request(`/api/pipelines/${rowId}/backfills/plan`, { method: 'POST', body: JSON.stringify(body) }).then(j),
   startBackfill: (rowId: string, body: { from: string; to: string; partitionDays: number; maxConcurrency: number }) =>

@@ -137,6 +137,12 @@ API; `0` leaves that limit unenforced:
 | `concurrency.maxParallelNodes` | `MAX_PIPELINE_MAX_PARALLEL` | 100 |
 | Source `ingestion.pageSize` | `MAX_PIPELINE_NODE_PAGE_SIZE` | 100000 |
 
+`GET /api/pipelines/limits` returns them for any signed-in member as
+`{"maxNodes", "maxEdges", "maxFanout", "maxConfigBytes", "maxParallelNodes",
+"maxPageSize"}` (`0` is unlimited). The pipeline builder shows node and edge
+counts against them, and Save, Activate and Run stay disabled while the draft
+is over any of them, naming the limit.
+
 Triggered runs are checked too: a webhook, retry or backfill of an active
 version that is over a limit fails with the same `400` (a backfill partition
 is marked failed with it), and an event or asset event is rejected once and
