@@ -137,8 +137,14 @@ API; `0` leaves that limit unenforced:
 | `concurrency.maxParallelNodes` | `MAX_PIPELINE_MAX_PARALLEL` | 100 |
 | Source `ingestion.pageSize` | `MAX_PIPELINE_NODE_PAGE_SIZE` | 100000 |
 
-Lowering a limit does not stop versions that are already active; their
-event, asset and cron runs continue until the next activation.
+Triggered runs are checked too: a webhook, retry or backfill of an active
+version that is over a limit fails with the same `400` (a backfill partition
+is marked failed with it), and an event or asset event is rejected once and
+audited as `pipeline.event_rejected` instead of being retried. Backfills read
+at least 10000 rows a page but never more than `MAX_PIPELINE_NODE_PAGE_SIZE`.
+Cron runs are the exception: Temporal starts them from the copy saved at
+activation, so a cron pipeline over a lowered limit keeps running on its
+schedule until a version within the limits is activated in its place.
 
 ## Reserved agent node contract (B1)
 

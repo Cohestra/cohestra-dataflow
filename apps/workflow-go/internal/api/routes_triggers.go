@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataflow-poc/workflow-go/internal/config"
 	"github.com/dataflow-poc/workflow-go/internal/model"
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
@@ -176,6 +177,10 @@ func (s *Server) webhookTrigger(w http.ResponseWriter, r *http.Request) error {
 	if err := model.ValidateAgentAdmission(def); err != nil {
 		return badRequest(ErrInvalidRequest, err.Error())
 	}
+	// Checked before the payload is stored; fireExecution checks again.
+	if err := validatePipelineLimits(def, s.Config); err != nil {
+		return badRequest(ErrInvalidRequest, err.Error())
+	}
 	canonical, _ := json.Marshal(body)
 	environment := model.Environment(stringValue(row["environment"]))
 	var payload *model.DataRef
@@ -309,12 +314,15 @@ func (s *Server) assetEventSubscriber(ctx context.Context) {
 
 // eventAdmissionError is the error fireExecution would return for def on
 // every attempt: a pipeline activated before an admission or node-policy rule
-// was tightened.
-func eventAdmissionError(def model.PipelineDefinition) error {
+// was tightened, or before a size limit it now exceeds.
+func eventAdmissionError(def model.PipelineDefinition, cfg config.Config) error {
 	if err := model.ValidateAgentAdmission(def); err != nil {
 		return err
 	}
-	return model.ValidateNodePolicies(def)
+	if err := model.ValidateNodePolicies(def); err != nil {
+		return err
+	}
+	return validatePipelineLimits(def, cfg)
 }
 
 // rejectEvent logs and audits an event the pipeline can never accept. Only
@@ -371,7 +379,7 @@ func (s *Server) deliverEvent(ctx context.Context, tenantID string, environment 
 			}
 			continue
 		}
-		if rejectErr := eventAdmissionError(def); rejectErr != nil {
+		if rejectErr := eventAdmissionError(def, s.Config); rejectErr != nil {
 			// Retrying cannot succeed until someone changes the pipeline;
 			// record it once instead of redelivering the event forever.
 			s.rejectEvent(ctx, tenantID, stringValue(row["id"]), topic, eventID, rejectErr)

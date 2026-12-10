@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataflow-poc/workflow-go/internal/config"
 	"github.com/dataflow-poc/workflow-go/internal/model"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -33,11 +34,11 @@ func TestPipelineEventBackoffDoublesToACap(t *testing.T) {
 func TestEventAdmissionErrorIsPermanentForPolicyViolations(t *testing.T) {
 	zero := 0
 	bad := model.PipelineDefinition{Nodes: []model.Node{{ID: "a", Type: "transform.map", TimeoutSec: &zero}}}
-	if err := eventAdmissionError(bad); err == nil {
+	if err := eventAdmissionError(bad, config.Config{}); err == nil {
 		t.Fatal("a node with timeoutSec 0 must be rejected for good")
 	}
 	good := model.PipelineDefinition{Nodes: []model.Node{{ID: "a", Type: "transform.map"}}}
-	if err := eventAdmissionError(good); err != nil {
+	if err := eventAdmissionError(good, config.Config{}); err != nil {
 		t.Fatalf("valid pipeline rejected: %v", err)
 	}
 }
