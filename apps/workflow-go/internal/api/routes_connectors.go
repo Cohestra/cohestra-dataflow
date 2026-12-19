@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -188,18 +189,21 @@ func (s *Server) connectorCreate(w http.ResponseWriter, r *http.Request) error {
 }
 func (s *Server) connectorDelete(w http.ResponseWriter, r *http.Request) error {
 	tenant := tenantFrom(r)
-	changed := false
+	id := r.PathValue("connectionId")
+	var provider, kind string
 	err := s.DB.TenantTx(r.Context(), tenant.TenantID, func(tx pgx.Tx) error {
-		cmd, err := tx.Exec(r.Context(), `DELETE FROM connector_instances WHERE id=$1`, r.PathValue("connectionId"))
-		changed = cmd.RowsAffected() > 0
+		// Only the member who created a connection, or a workspace owner, may
+		// delete it. Anyone else gets the same 404 as for a missing one.
+		err := tx.QueryRow(r.Context(), `DELETE FROM connector_instances WHERE id=$1 AND ($2 OR user_id=$3) RETURNING provider,kind`, id, tenant.Role == "owner", tenant.UserID).Scan(&provider, &kind)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return notFound(ErrNotFound, "not found")
+		}
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	if !changed {
-		return notFound(ErrNotFound, "not found")
-	}
+	s.audit(r.Context(), tenant, "connector.deleted", id, map[string]string{"provider": provider, "kind": kind}, r)
 	jsonResponse(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil
 }
@@ -584,10 +588,13 @@ func (s *Server) connectorRefresh(w http.ResponseWriter, r *http.Request) error 
 func (s *Server) pickOAuth(r *http.Request, provider string) (map[string]interface{}, error) {
 	tenant := tenantFrom(r)
 	id := r.URL.Query().Get("connectionId")
-	query := `SELECT * FROM connector_instances WHERE provider=$1 AND kind='oauth'`
-	args := []interface{}{provider}
+	// OAuth connections carry the connecting member's own Drive, OneDrive and
+	// SharePoint access, so browsing and previews only ever use the caller's
+	// own connections. Pipelines can still reference shared connections at run time.
+	query := `SELECT * FROM connector_instances WHERE provider=$1 AND kind='oauth' AND user_id=$2`
+	args := []interface{}{provider, tenant.UserID}
 	if id != "" {
-		query += ` AND id=$2`
+		query += ` AND id=$3`
 		args = append(args, id)
 	}
 	query += ` ORDER BY created_at DESC LIMIT 1`
