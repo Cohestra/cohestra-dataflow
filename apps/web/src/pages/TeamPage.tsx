@@ -41,6 +41,25 @@ export function TeamPage() {
     finally { setBusy(false); }
   };
 
+  const changeRole = async (m: Member, next: 'owner' | 'member') => {
+    if (next === m.role) return;
+    setMsg(''); setBusy(true);
+    try {
+      await api.changeMemberRole(m.id, next);
+      setMsg(`${m.email} is now ${next === 'owner' ? 'an owner' : 'a member'}. They'll need to sign in again.`);
+      await refresh();
+    } catch (e: any) { setMsg(e.message ?? 'Failed to change role'); }
+    finally { setBusy(false); }
+  };
+
+  const remove = async (m: Member) => {
+    if (!window.confirm(`Remove ${m.email} from this workspace? They are signed out and their API tokens stop working. Their pipelines and connections stay.`)) return;
+    setMsg(''); setBusy(true);
+    try { await api.removeMember(m.id); setMsg(`Removed ${m.email}.`); await refresh(); }
+    catch (e: any) { setMsg(e.message ?? 'Failed to remove member'); }
+    finally { setBusy(false); }
+  };
+
   const isOwner = user?.role === 'owner';
 
   return (
@@ -78,8 +97,19 @@ export function TeamPage() {
             <li key={m.id} className="py-2 flex justify-between items-center">
               <span>{m.email}</span>
               <span className="flex gap-2 items-center">
-                <span className="glass-badge">{m.role}</span>
+                {isOwner ? (
+                  <select className="glass-select text-xs" aria-label={`Role for ${m.email}`} value={m.role} disabled={busy}
+                    onChange={e => changeRole(m, e.target.value as 'owner' | 'member')}>
+                    <option value="member">member</option>
+                    <option value="owner">owner</option>
+                  </select>
+                ) : (
+                  <span className="glass-badge">{m.role}</span>
+                )}
                 {!m.email_verified && <span className="text-[10px] text-amber-300">unverified</span>}
+                {isOwner && (
+                  <button className="glass-btn-ghost text-xs" disabled={busy} onClick={() => remove(m)}>Remove</button>
+                )}
               </span>
             </li>
           ))}

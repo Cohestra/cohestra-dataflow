@@ -61,7 +61,7 @@ Authenticated control-plane routes:
 - `GET /api/auth/me`
 - `GET /api/edition`, `PUT /api/edition/features/{feature}`, `GET /api/edition/audit-export`
 - `GET /api/alerts`, `POST /api/alerts/{id}/acknowledge`, `POST /api/alerts/{id}/resolve`, `POST /api/alerts/{id}/retry-notification`
-- `GET|POST /api/team/invitations`, `DELETE /api/team/invitations/{email}`, `GET /api/team/members`, `GET|POST /api/team/tokens`, `DELETE /api/team/tokens/{id}`
+- `GET|POST /api/team/invitations`, `DELETE /api/team/invitations/{email}`, `GET /api/team/members`, `PATCH|DELETE /api/team/members/{id}` (owner only; refuses to remove or demote the last owner), `GET|POST /api/team/tokens`, `DELETE /api/team/tokens/{id}`
 - `GET|POST /api/pipelines`, `GET /api/pipelines/{rowId}`, `POST /api/pipelines/{rowId}/activate`, `POST /api/pipelines/{rowId}/run`, `POST /api/pipelines/{rowId}/promote`, `POST /api/pipelines/{rowId}/stage`
 - `POST /api/pipelines/{rowId}/backfills/plan`, `GET|POST /api/pipelines/{rowId}/backfills`, `DELETE /api/pipelines/{rowId}/backfills/{jobId}`, `POST /api/pipelines/{rowId}/backfills/{jobId}/retry`
 - `GET|POST /api/pipelines/{rowId}/access`, `DELETE /api/pipelines/{rowId}/access/{userId}`

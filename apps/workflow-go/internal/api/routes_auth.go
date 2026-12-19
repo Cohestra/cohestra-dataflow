@@ -246,13 +246,16 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) error {
 	// Everything runs on the transaction's connection: requests queued on the
 	// row lock each hold a pooled connection, so asking the pool for another
 	// one here could deadlock under concurrent refreshes.
-	rows, err := tx.Query(r.Context(), `SELECT id,tenant_id,email,role,email_verified FROM users WHERE id=$1`, userID)
+	rows, err := tx.Query(r.Context(), `SELECT id,tenant_id,email,role,email_verified FROM users WHERE id=$1 AND disabled_at IS NULL`, userID)
 	if err != nil {
 		return err
 	}
 	user, err := oneMap(rows)
 	if err != nil {
 		return err
+	}
+	if user == nil {
+		return errAccountRemoved
 	}
 	access, err := s.signAccessToken(user)
 	if err != nil {

@@ -241,6 +241,8 @@ func (s *Server) registerTeam(mux *http.ServeMux) {
 	mux.Handle("GET /api/team/invitations", owner(handle(s.inviteList)))
 	mux.Handle("DELETE /api/team/invitations/{email}", owner(handle(s.inviteDelete)))
 	mux.HandleFunc("GET /api/team/members", handle(s.membersList))
+	mux.Handle("PATCH /api/team/members/{id}", owner(handle(s.memberUpdate)))
+	mux.Handle("DELETE /api/team/members/{id}", owner(handle(s.memberRemove)))
 	mux.Handle("POST /api/team/tokens", owner(handle(s.tokenCreate)))
 	mux.Handle("GET /api/team/tokens", owner(handle(s.tokenList)))
 	mux.Handle("DELETE /api/team/tokens/{id}", owner(handle(s.tokenDelete)))
@@ -366,7 +368,7 @@ func (s *Server) inviteDelete(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) membersList(w http.ResponseWriter, r *http.Request) error {
-	rows, err := s.DB.Pool.Query(r.Context(), `SELECT id,email,role,email_verified,created_at FROM users WHERE tenant_id=$1 ORDER BY created_at`, tenantFrom(r).TenantID)
+	rows, err := s.DB.Pool.Query(r.Context(), `SELECT id,email,role,email_verified,created_at FROM users WHERE tenant_id=$1 AND disabled_at IS NULL ORDER BY created_at`, tenantFrom(r).TenantID)
 	if err != nil {
 		return err
 	}
