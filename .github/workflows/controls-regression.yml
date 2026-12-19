@@ -102,6 +102,7 @@ jobs:
             TestControlPipelineVersionAndExecutionAccess
             TestControlStoredPipelineOverTheLimitsIsRefused
             TestPipelineAccessWithApplicationRoleRLS
+            TestControlConnectionOwnershipForBrowseAndDelete
             TestMonitoringPipelineRunFields
             TestMonitoringOverviewHidesPipelinesTheUserCannotView
             TestRetentionPurgeRunsOncePerLockAndRecordsSuccess
