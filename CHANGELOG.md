@@ -59,6 +59,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Cross-run dedupe keys travel by payload reference, not through Temporal history (which overflowed near 30k rows); over-size payload reads name `MAX_PAYLOAD_BYTES`.
 - nginx `proxy_read_timeout` is 540s, above the 480s AI model timeout.
 - Snowflake incremental paging matches `cursorColumn` against upper-case result columns, and a cursor column missing from the result fails clearly; truncated run errors stay valid UTF-8.
+- Team invitations typed with capitals or spaces ("Bob@Example.com ") could never be accepted: password sign-up rejected the link and Google/OIDC sign-in created a separate workspace. Invitations are now stored lowercased and trimmed, must be a single address, and the existing-account check and revoking ignore case. `db/031_invitation_email_case.sql` fixes pending invitations and adds a check so an unnormalised email cannot be stored again.
 
 ### Changed
 - AI builder: the planner model now stays loaded for 30 minutes after a request instead of Ollama's 5-minute default, so a user returning after a short break no longer waits for the model to reload first. Set `OLLAMA_KEEP_ALIVE` (compose) or `ollama.keepAlive` (Helm); `-1` keeps it loaded indefinitely.

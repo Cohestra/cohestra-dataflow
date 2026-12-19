@@ -250,18 +250,28 @@ func TestMigrationsUpgradeADatabaseCreatedBeforeTheRunner(t *testing.T) {
 }
 
 // A first run that stopped part-way (some files recorded) must not re-run the
-// unrecorded files the database already has.
+// unrecorded files the database already has. Only files that predate the
+// runner were ever mounted into initdb; later ones run for the first time.
 func TestMigrationsResumeAnInterruptedAdoption(t *testing.T) {
 	migrations := loadRepoMigrations(t)
 	conn := connect(t, scratchDatabase(t))
 	ctx := context.Background()
-	applyLikeInitdb(t, conn, migrations)
+	var initdb []Migration
+	var want []string
+	for _, migration := range migrations {
+		if migration.Version <= lastPreRunnerVersion {
+			initdb = append(initdb, migration)
+		} else {
+			want = append(want, migration.Version)
+		}
+	}
+	applyLikeInitdb(t, conn, initdb)
 	if _, err := Apply(ctx, conn, migrations[:5]); err != nil {
 		t.Fatal(err)
 	}
 	ran, err := Apply(ctx, conn, migrations)
-	if err != nil || len(ran) != 0 {
-		t.Fatalf("Apply ran %v, %v; want nothing", ran, err)
+	if err != nil || !reflect.DeepEqual(ran, want) {
+		t.Fatalf("Apply ran %v, %v; want %v", ran, err, want)
 	}
 	if got := recorded(t, conn); got != len(migrations) {
 		t.Fatalf("schema_migrations has %d rows, want %d", got, len(migrations))

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -251,9 +252,11 @@ func (s *Server) inviteCreate(w http.ResponseWriter, r *http.Request) error {
 	if !decodeJSON(w, r, &body) {
 		return nil
 	}
-	if body.Email == "" {
-		return badRequest(ErrInvalidRequest, "email required")
+	email, ok := normalizeEmail(body.Email)
+	if !ok {
+		return badRequest(ErrInvalidRequest, "a single email address is required")
 	}
+	body.Email = email
 	var existing int
 	if err := s.DB.Pool.QueryRow(r.Context(), `SELECT 1 FROM users WHERE email=$1`, body.Email).Scan(&existing); err == nil {
 		return &HTTPError{Status: http.StatusConflict, Message: "user already exists"}
@@ -351,16 +354,28 @@ func (s *Server) inviteList(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// normalizeEmail lowercases and trims an address, the form sign-up and
+// Google/OIDC sign-in match invitations on, and accepts one plain address only.
+func normalizeEmail(raw string) (string, bool) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || parsed.Address != email {
+		return "", false
+	}
+	return email, true
+}
+
 func (s *Server) inviteDelete(w http.ResponseWriter, r *http.Request) error {
 	tenant := tenantFrom(r)
+	email := strings.ToLower(strings.TrimSpace(r.PathValue("email")))
 	err := s.DB.TenantTx(r.Context(), tenant.TenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(r.Context(), `DELETE FROM user_invitations WHERE email=$1 AND accepted_at IS NULL`, r.PathValue("email"))
+		_, err := tx.Exec(r.Context(), `DELETE FROM user_invitations WHERE email=$1 AND accepted_at IS NULL`, email)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.audit(r.Context(), tenant, "team.invite_revoked", r.PathValue("email"), nil, r)
+	s.audit(r.Context(), tenant, "team.invite_revoked", email, nil, r)
 	jsonResponse(w, http.StatusOK, map[string]bool{"ok": true})
 	return nil
 }
