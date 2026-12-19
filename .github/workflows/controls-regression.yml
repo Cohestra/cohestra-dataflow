@@ -91,6 +91,7 @@ jobs:
             TestControlDispatcherStopsOnMissingWorkflow
             TestControlActivityAdmissionAndFinalization
             TestControlFirstResumeWakesLegacyHistory
+            TestControlTeamMemberRemovalAndRoleChange
             TestControlWatcherSurvivesTransientReadFailure
             TestPublicEntryPaymentWebhookCreditsTenantUnderRLS
             TestPublicEntryOAuthSignupClaimsInvitationUnderRLS
@@ -102,7 +103,6 @@ jobs:
             TestControlPipelineVersionAndExecutionAccess
             TestControlStoredPipelineOverTheLimitsIsRefused
             TestPipelineAccessWithApplicationRoleRLS
-            TestControlTeamMemberRemovalAndRoleChange
             TestMonitoringPipelineRunFields
             TestMonitoringOverviewHidesPipelinesTheUserCannotView
             TestRetentionPurgeRunsOncePerLockAndRecordsSuccess
