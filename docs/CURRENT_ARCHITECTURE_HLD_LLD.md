@@ -157,7 +157,7 @@ Key rules:
 
 1. `POST /api/pipelines` validates identifiers, graph structure, size limits, and feature use.
 2. The API inserts a new immutable version in `pipelines`; it does not overwrite an earlier definition.
-3. Activation archives the previous active version in that environment, marks the selected version active, and synchronizes its cron schedule if needed.
+3. Activation archives the previous active version in that environment, marks the selected version active, and replaces the pipeline's Temporal schedule there (`sched-<pipeline key>-<environment>`): it is removed, and recreated only if the new version has a cron trigger.
 4. Promotion and stage transitions compare contracts and enforce Integration/Production gates.
 5. Execution pins the selected persisted pipeline row and version, so later edits do not alter a running DAG.
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	enumspb "go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 )
 
@@ -124,21 +126,38 @@ func (s *Server) fireExecution(ctx context.Context, def model.PipelineDefinition
 	return executionID, nil
 }
 
+// scheduleID names the Temporal schedule of a pipeline's active cron version
+// in one environment; activating a version replaces whatever it holds.
+func scheduleID(pipelineKey string, environment model.Environment) string {
+	return fmt.Sprintf("sched-%s-%s", pipelineKey, environment)
+}
+
 func (s *Server) syncSchedule(ctx context.Context, def model.PipelineDefinition, pipelineRowID string, environment model.Environment) error {
 	// Activation is an admission point for every trigger type; node policies
 	// matter only when a schedule is created.
 	if err := model.ValidateAgentAdmission(def); err != nil {
 		return err
 	}
-	if def.Trigger.Type != "cron" {
-		return nil
-	}
-	if err := model.ValidateNodePolicies(def); err != nil {
-		return err
+	cron := def.Trigger.Type == "cron"
+	if cron {
+		if err := model.ValidateNodePolicies(def); err != nil {
+			return err
+		}
 	}
 	temporalClient := s.Temporal[string(environment)]
-	id := fmt.Sprintf("sched-%s-%s", def.ID, environment)
-	_ = temporalClient.ScheduleClient().GetHandle(ctx, id).Delete(ctx)
+	if temporalClient == nil {
+		return fmt.Errorf("no Temporal client for environment %q", environment)
+	}
+	id := scheduleID(def.ID, environment)
+	// The version being activated replaces the pipeline's active one here,
+	// whatever its trigger. A manual, webhook or event version used to leave
+	// the previous cron schedule running the old definition.
+	if err := deleteSchedule(ctx, temporalClient, id); err != nil {
+		return err
+	}
+	if !cron {
+		return nil
+	}
 	_, err := temporalClient.ScheduleClient().Create(ctx, client.ScheduleOptions{
 		ID: id, Spec: client.ScheduleSpec{CronExpressions: []string{def.Trigger.Schedule}},
 		Action: &client.ScheduleWorkflowAction{ID: fmt.Sprintf("schedule-%s-%s", def.ID, environment), Workflow: "DynamicDAGWorkflow", TaskQueue: "dynamic-dag-" + string(environment),
@@ -146,4 +165,15 @@ func (s *Server) syncSchedule(ctx context.Context, def model.PipelineDefinition,
 		Overlap: enumspb.SCHEDULE_OVERLAP_POLICY_SKIP,
 	})
 	return err
+}
+
+// deleteSchedule removes a schedule; one that does not exist is already gone.
+// Any other failure is returned: ignoring it left the old schedule firing.
+func deleteSchedule(ctx context.Context, temporalClient client.Client, id string) error {
+	err := temporalClient.ScheduleClient().GetHandle(ctx, id).Delete(ctx)
+	var notFound *serviceerror.NotFound
+	if err == nil || errors.As(err, &notFound) {
+		return nil
+	}
+	return fmt.Errorf("remove the previous schedule %s: %w", id, err)
 }
