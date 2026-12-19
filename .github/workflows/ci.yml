@@ -61,6 +61,15 @@ jobs:
       - name: Go vet
         working-directory: apps/workflow-go
         run: go vet ./... && go vet -tags ee ./...
+      - name: Go format check
+        working-directory: apps/workflow-go
+        run: |
+          unformatted=$(gofmt -l cmd ee internal)
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files are not gofmt-formatted. Run 'gofmt -w cmd ee internal' in apps/workflow-go."
+            echo "$unformatted"
+            exit 1
+          fi
 
   security:
     runs-on: ubuntu-latest

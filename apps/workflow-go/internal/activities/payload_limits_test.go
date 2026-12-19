@@ -84,4 +84,3 @@ func TestPayloadMergeStreamsOversizedConcatWithoutFullMaterialization(t *testing
 		t.Fatalf("expected 3 records in merged output, got %#v", merged)
 	}
 }
-
