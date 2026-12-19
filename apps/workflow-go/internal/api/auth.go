@@ -24,6 +24,9 @@ import (
 
 const refreshTTLDays = 30
 
+// errAccountRemoved is returned for a member an owner removed from the workspace.
+var errAccountRemoved = &HTTPError{Status: http.StatusForbidden, Message: "this account was removed from its workspace"}
+
 type accessClaims struct {
 	TenantID      string `json:"tenantId"`
 	Email         string `json:"email"`
@@ -67,8 +70,10 @@ func (s *Server) authenticate(r *http.Request) (model.TenantContext, error) {
 	hash := sha256Hex(token)
 	var tenant model.TenantContext
 	var revokedAt, expiresAt *time.Time
-	err = s.DB.Pool.QueryRow(r.Context(), `SELECT t.id,t.created_by,t.tenant_id,t.role,t.revoked_at,t.expires_at
-      FROM api_tokens t JOIN users u ON u.id=t.created_by WHERE t.token_hash=$1`, hash).
+	// A token acts as its creator, so it stops working when the creator is
+	// removed and never has more than the creator's current role.
+	err = s.DB.Pool.QueryRow(r.Context(), `SELECT t.id,t.created_by,t.tenant_id,CASE WHEN u.role='owner' THEN t.role ELSE 'member' END,t.revoked_at,t.expires_at
+      FROM api_tokens t JOIN users u ON u.id=t.created_by AND u.disabled_at IS NULL WHERE t.token_hash=$1`, hash).
 		Scan(&tenant.TokenID, &tenant.UserID, &tenant.TenantID, &tenant.Role, &revokedAt, &expiresAt)
 	if err != nil || revokedAt != nil || (expiresAt != nil && !expiresAt.After(time.Now())) {
 		return model.TenantContext{}, &HTTPError{Status: http.StatusUnauthorized, Message: "invalid token"}
@@ -237,8 +242,11 @@ func auditMetadata(tenant model.TenantContext, metadata interface{}) interface{}
 
 func (s *Server) issueRefreshToken(ctx context.Context, userID string) (string, error) {
 	token := randomToken()
-	_, err := s.DB.Pool.Exec(ctx, `INSERT INTO refresh_tokens (user_id,token_hash,expires_at)
-    VALUES ($1,$2,$3)`, userID, sha256Hex(token), time.Now().Add(refreshTTLDays*24*time.Hour))
+	command, err := s.DB.Pool.Exec(ctx, `INSERT INTO refresh_tokens (user_id,token_hash,expires_at)
+    SELECT id,$2,$3 FROM users WHERE id=$1 AND disabled_at IS NULL`, userID, sha256Hex(token), time.Now().Add(refreshTTLDays*24*time.Hour))
+	if err == nil && command.RowsAffected() == 0 {
+		return "", errAccountRemoved
+	}
 	return token, err
 }
 

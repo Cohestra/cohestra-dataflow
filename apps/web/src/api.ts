@@ -187,6 +187,10 @@ export const api = {
     request('/api/team/invitations', { method: 'POST', body: JSON.stringify(body) }).then(j),
   revokeInvite: (email: string) =>
     request(`/api/team/invitations/${encodeURIComponent(email)}`, { method: 'DELETE' }).then(j),
+  changeMemberRole: (id: string, role: 'owner' | 'member') =>
+    request(`/api/team/members/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ role }) }).then(j),
+  removeMember: (id: string) =>
+    request(`/api/team/members/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(j),
 
   // Analytics
   getAnalyticsDatasets: (): Promise<Dataset[]> => request('/api/analytics/datasets').then(j),

@@ -91,6 +91,7 @@ jobs:
             TestControlDispatcherStopsOnMissingWorkflow
             TestControlActivityAdmissionAndFinalization
             TestControlFirstResumeWakesLegacyHistory
+            TestControlTeamMemberRemovalAndRoleChange
             TestControlWatcherSurvivesTransientReadFailure
             TestPublicEntryPaymentWebhookCreditsTenantUnderRLS
             TestPublicEntryOAuthSignupClaimsInvitationUnderRLS

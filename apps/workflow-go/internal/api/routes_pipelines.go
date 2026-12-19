@@ -794,7 +794,7 @@ func (s *Server) pipelineAccessGrant(w http.ResponseWriter, r *http.Request) err
 	tenant := tenantFrom(r)
 	err := s.DB.TenantTx(r.Context(), tenant.TenantID, func(tx pgx.Tx) error {
 		var one int
-		if err := tx.QueryRow(r.Context(), `SELECT 1 FROM users WHERE id=$1 AND tenant_id=$2`, body.UserID, tenant.TenantID).Scan(&one); err != nil {
+		if err := tx.QueryRow(r.Context(), `SELECT 1 FROM users WHERE id=$1 AND tenant_id=$2 AND disabled_at IS NULL`, body.UserID, tenant.TenantID).Scan(&one); err != nil {
 			return notFound(ErrNotFound, "user not found in tenant")
 		}
 		_, err := tx.Exec(r.Context(), `INSERT INTO pipeline_access (pipeline_id,user_id,role,granted_by) VALUES ($1,$2,$3,$4) ON CONFLICT(pipeline_id,user_id) DO UPDATE SET role=EXCLUDED.role,granted_by=EXCLUDED.granted_by`, r.PathValue("rowId"), body.UserID, body.Role, tenant.UserID)
