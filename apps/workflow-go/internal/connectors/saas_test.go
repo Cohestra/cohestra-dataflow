@@ -8,19 +8,19 @@ func TestRowDiff(t *testing.T) {
 		{1, "Alice", "alice@example.com"},
 		{2, "Bob", "bob@example.com"},
 	}
-	
+
 	cursor := map[string]interface{}{}
 	records, nextCursor := rowDiff(values, "id", cursor)
 	if len(records) != 2 {
 		t.Fatalf("expected 2 records, got %d", len(records))
 	}
-	
+
 	// If we run it again with the new cursor and same data, there should be 0 records changed
 	records2, _ := rowDiff(values, "id", nextCursor)
 	if len(records2) != 0 {
 		t.Fatalf("expected 0 records, got %d", len(records2))
 	}
-	
+
 	// If we change Bob's email
 	values3 := [][]interface{}{
 		{"id", "name", "email"},

@@ -255,8 +255,12 @@ func (r *Runtime) icebergTable(ctx context.Context, config map[string]interface{
 
 func (r *Runtime) IcebergCurrentSnapshot(ctx context.Context, config map[string]interface{}) (string, error) {
 	tbl, err := r.icebergTable(ctx, config)
-	if err != nil { return "", err }
-	if snapshot := tbl.CurrentSnapshot(); snapshot != nil { return strconv.FormatInt(snapshot.SnapshotID, 10), nil }
+	if err != nil {
+		return "", err
+	}
+	if snapshot := tbl.CurrentSnapshot(); snapshot != nil {
+		return strconv.FormatInt(snapshot.SnapshotID, 10), nil
+	}
 	return "", nil
 }
 

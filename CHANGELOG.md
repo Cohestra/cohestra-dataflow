@@ -61,6 +61,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Snowflake incremental paging matches `cursorColumn` against upper-case result columns, and a cursor column missing from the result fails clearly; truncated run errors stay valid UTF-8.
 
 ### Changed
+- Go code is formatted with `gofmt`, and CI fails when a file under `apps/workflow-go` (outside `vendor/`) is not.
 - AI builder: the planner model now stays loaded for 30 minutes after a request instead of Ollama's 5-minute default, so a user returning after a short break no longer waits for the model to reload first. Set `OLLAMA_KEEP_ALIVE` (compose) or `ollama.keepAlive` (Helm); `-1` keeps it loaded indefinitely.
 - **Upgrade notes:** apply `db/028_public_entry_resolvers.sql`. Webhook senders must add `X-Signature-Timestamp` and sign `"<timestamp>.<body>"` (or set `WEBHOOK_LEGACY_SIGNATURES=true` temporarily); webhook pipelines with a short or placeholder secret must be given a new one before they can be saved or activated. HTTP sources without a saved watermark now read full history on their first run unless `incremental.initialWatermark` is set (it used to start silently at now-1h). Hosted deployments that sell top-ups need `BILLING_ENABLED=true`.
 - CI govulncheck now runs through `scripts/govulncheck-gate.py`: reachable vulnerabilities fail unless listed in `.github/govulncheck-exemptions.txt` with a review-by date (expired exemptions fail again).

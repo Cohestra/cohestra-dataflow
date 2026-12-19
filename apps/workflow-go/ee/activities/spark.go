@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
+	sparkengine "github.com/dataflow-poc/workflow-go/ee/spark"
 	"github.com/dataflow-poc/workflow-go/internal/connectors"
 	"github.com/dataflow-poc/workflow-go/internal/database"
 	"github.com/dataflow-poc/workflow-go/internal/model"
-	sparkengine "github.com/dataflow-poc/workflow-go/ee/spark"
 )
 
 type SparkJobParams struct {

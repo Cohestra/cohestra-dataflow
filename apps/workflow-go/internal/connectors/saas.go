@@ -59,7 +59,7 @@ func (r *Runtime) oauthJSON(ctx context.Context, method, endpoint string, row ma
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Token refresh logic
 	if res.StatusCode == http.StatusUnauthorized && stringValue(row["refresh_value"]) != "" {
 		res.Body.Close()
