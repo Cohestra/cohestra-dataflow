@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -156,7 +155,7 @@ func (r *Runtime) fetchManifest(ctx context.Context, m model.ConnectorManifest, 
 	if response.StatusCode >= 400 {
 		return SourceResult{}, fmt.Errorf("http source %d", response.StatusCode)
 	}
-	body, err := io.ReadAll(response.Body)
+	body, err := readSource(response.Body, "http source response")
 	if err != nil {
 		return SourceResult{}, err
 	}
@@ -312,8 +311,7 @@ func (r *Runtime) recordsSink(ctx context.Context, input interface{}, cfg map[st
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= 400 {
-		data, _ := io.ReadAll(response.Body)
-		return nil, nil, fmt.Errorf("clickhouse insert %d: %s", response.StatusCode, data)
+		return nil, nil, fmt.Errorf("clickhouse insert %d: %s", response.StatusCode, errorBody(response.Body))
 	}
 	return nil, nil, nil
 }

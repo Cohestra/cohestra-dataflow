@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -101,11 +100,11 @@ func (r *Runtime) s3Fetch(ctx context.Context, p SourceParams) (SourceResult, er
 		return SourceResult{}, err
 	}
 	defer result.Body.Close()
-	const maxObjectBytes = 25 * 1024 * 1024
-	if result.ContentLength != nil && *result.ContentLength > maxObjectBytes {
-		return SourceResult{}, fmt.Errorf("s3 object exceeds the 25MB connector limit (%d bytes)", *result.ContentLength)
+	if result.ContentLength != nil && *result.ContentLength > maxSourceReadBytes {
+		return SourceResult{}, permanent(ResponseTooLargeError, "s3 object is %d bytes, over the %d MB limit for one source read", *result.ContentLength, maxSourceReadBytes>>20)
 	}
-	body, err := io.ReadAll(result.Body)
+	// ContentLength can be missing or wrong, so the read is capped as well.
+	body, err := readSource(result.Body, "s3 object")
 	if err != nil {
 		return SourceResult{}, err
 	}
@@ -184,7 +183,7 @@ func (r *Runtime) sftpFetch(ctx context.Context, p SourceParams) (SourceResult, 
 		return SourceResult{}, err
 	}
 	defer file.Close()
-	body, err := io.ReadAll(file)
+	body, err := readSource(file, "sftp file")
 	if err != nil {
 		return SourceResult{}, err
 	}

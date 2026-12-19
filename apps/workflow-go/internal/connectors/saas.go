@@ -135,8 +135,7 @@ func (r *Runtime) refreshOAuthToken(ctx context.Context, row map[string]interfac
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
-		payload, _ := io.ReadAll(res.Body)
-		return "", fmt.Errorf("refresh failed (%d): %s", res.StatusCode, string(payload))
+		return "", fmt.Errorf("refresh failed (%d): %s", res.StatusCode, errorBody(res.Body))
 	}
 	var data struct {
 		AccessToken string `json:"access_token"`
